@@ -1307,6 +1307,227 @@ Bozordagi faol takliflarning o'rtacha yurgan masofasi {km_str} km ({yr_span}-yil
     return pages
 
 
+def build_compare_pages(listings, used_index, usd_to_uzs: int):
+    """Generate trilingual head-to-head comparison pages for sensible same-price-band rivals."""
+    # Summarize each model from real listings
+    models = {}
+    for x in listings:
+        mk = f"{x['brand']}-{x['model']}"
+        info = models.setdefault(mk, {"brand": x["brand"], "model": x["model"], "new": [], "used": [], "fuels": set(), "credit": False})
+        if x["condition"] == "new":
+            info["new"].append(x["price_uzs"])
+        else:
+            info["used"].append(x["price_uzs"])
+        info["fuels"].add(x["fuel_type"])
+        info["credit"] = info["credit"] or x["credit_available"]
+
+    summaries = []
+    for mk, info in sorted(models.items()):
+        all_p = sorted(info["new"] + info["used"])
+        ref_p = all_p[len(all_p) // 2]
+        min_p = min(info["new"]) if info["new"] else min(info["used"])
+        summaries.append({
+            "id": mk, "brand": info["brand"], "model": info["model"],
+            "ref_price": ref_p, "min_price": min_p,
+            "has_new": bool(info["new"]), "has_used": bool(info["used"]),
+            "fuels": sorted(info["fuels"]), "credit": info["credit"],
+        })
+
+    # Find sensible rival pairs (price ratio <= 1.45, prioritizing closest price rivals)
+    cand_pairs = []
+    for i in range(len(summaries)):
+        for j in range(i + 1, len(summaries)):
+            a, b = summaries[i], summaries[j]
+            ratio = max(a["ref_price"], b["ref_price"]) / max(1, min(a["ref_price"], b["ref_price"]))
+            if ratio <= 1.45:
+                cand_pairs.append((ratio, a, b))
+    cand_pairs.sort(key=lambda x: (x[0], x[1]["id"], x[2]["id"]))
+
+    # Select balanced set of up to 12 diverse rival pairs (avoid repeating one model too often)
+    model_uses = {}
+    selected = []
+    for ratio, a, b in cand_pairs:
+        if len(selected) >= 12:
+            break
+        if model_uses.get(a["id"], 0) >= 3 or model_uses.get(b["id"], 0) >= 3:
+            continue
+        selected.append((a, b))
+        model_uses[a["id"]] = model_uses.get(a["id"], 0) + 1
+        model_uses[b["id"]] = model_uses.get(b["id"], 0) + 1
+
+    pages = []
+    for idx, (a, b) in enumerate(selected):
+        a_name = f"{_display_brand(a['brand'])} {_display_model(a['model'])}"
+        b_name = f"{_display_brand(b['brand'])} {_display_model(b['model'])}"
+        base_slug = f"/solishtirish/{a['id']}-vs-{b['id']}/"
+        hreflang = {"uz": base_slug, "kr": f"/kr{base_slug}", "ru": f"/ru{base_slug}"}
+
+        pa, pb = a["min_price"], b["min_price"]
+        cheaper, pricier = (a, b) if pa <= pb else (b, a)
+        ch_name = f"{_display_brand(cheaper['brand'])} {_display_model(cheaper['model'])}"
+        pr_name = f"{_display_brand(pricier['brand'])} {_display_model(pricier['model'])}"
+        diff = abs(pa - pb)
+        diff_pct = round(diff / max(1, min(pa, pb)) * 100.0, 1)
+        pa_str, pb_str, diff_str = _fmt_price(pa), _fmt_price(pb), _fmt_price(diff)
+        diff_usd = _fmt_price(int(round(diff / usd_to_uzs)))
+
+        fa_uz = ", ".join(FUEL_LABELS[f][0] for f in a["fuels"])
+        fb_uz = ", ".join(FUEL_LABELS[f][0] for f in b["fuels"])
+        fa_ru = ", ".join(FUEL_LABELS[f][1] for f in a["fuels"])
+        fb_ru = ", ".join(FUEL_LABELS[f][1] for f in b["fuels"])
+
+        ua, ub = used_index.get(a["id"]), used_index.get(b["id"])
+        resale_uz = []
+        resale_ru = []
+        if ua:
+            resale_uz.append(f"{a_name} ikkilamchi bozorda median {_fmt_price(ua['median_price_uzs'])} so'm ({ua['sample_size']} e'lon, o'rtacha {_fmt_price(ua['avg_mileage_km'])} km)")
+            resale_ru.append(f"на вторичке {a_name} держит медиану {_fmt_price(ua['median_price_uzs'])} сум ({ua['sample_size']} лотов, средний пробег {_fmt_price(ua['avg_mileage_km'])} км)")
+        else:
+            resale_uz.append(f"{a_name} asosan yangi diler yetkazib berishida uchraydi")
+            resale_ru.append(f"{a_name} представлен преимущественно новыми дилерскими поставками")
+        if ub:
+            resale_uz.append(f"{b_name} esa {_fmt_price(ub['median_price_uzs'])} so'm medianaga ega ({ub['sample_size']} e'lon)")
+            resale_ru.append(f"тогда как {b_name} торгуется с медианой {_fmt_price(ub['median_price_uzs'])} сум ({ub['sample_size']} лотов)")
+        else:
+            resale_uz.append(f"{b_name} bo'yicha ikkilamchi bozor hali shakllanish bosqichida")
+            resale_ru.append(f"вторичный рынок для {b_name} пока формируется")
+
+        verdict_uz = f"Byudjetni maksimal tejash ustuvor bo'lsa, {ch_name} boshlang'ich narxda {diff_str} so'm ({diff_pct}%) yutadi; {pr_name} esa qo'shimcha to'lov evaziga boshqa jihozlanish va yurish xarakterini taklif qiladi."
+        verdict_ru = f"Если главный критерий — минимальный порог входа, {ch_name} выигрывает на старте {diff_str} сум ({diff_pct}%); переплата за {pr_name} оправдана только тогда, когда вы реально используете разницу в оснащении и силовой установке."
+
+        leads_uz = [
+            f"O'zbekistonda {a_name} va {b_name} o'rtasida tanlov qilayotgan xaridor nimani hisobga olishi kerak?",
+            f"{a_name} yoki {b_name}: {diff_str} so'mlik narx farqi amalda o'zini oqlaydimi?",
+            f"Bitta narx oralig'idagi ikki raqib — {a_name} ({_fmt_mln(pa)} mln) va {b_name} ({_fmt_mln(pb)} mln) — aniq raqamlarda.",
+        ]
+        leads_ru = [
+            f"Что выбрать в Узбекистане — {a_name} или {b_name} — если считать реальную стоимость владения и перепродажи?",
+            f"{a_name} против {b_name}: оправдывает ли себя разница в цене {diff_str} сум (≈${diff_usd})?",
+            f"Два прямых соперника в одном бюджете — {a_name} ({_fmt_mln(pa)} млн) и {b_name} ({_fmt_mln(pb)} млн): разбор без рекламы.",
+        ]
+
+        uz_title = f"{a_name} vs {b_name} — O'zbekistonda qaysi biri foydaliroq ({_fmt_mln(pa)} vs {_fmt_mln(pb)} mln)?"
+        uz_h1 = f"{a_name} va {b_name} taqqoslovi: narx, yoqilg'i va qayta sotish"
+        uz_desc = f"{a_name} ({pa_str} so'm) va {b_name} ({pb_str} so'm) solishtiruvi: {diff_str} so'm farq, {fa_uz} vs {fb_uz}, ikkilamchi bozor va kim qaysi birini tanlashi kerak."
+        uz_body = f"""# {uz_h1}
+
+{leads_uz[idx % len(leads_uz)]} Hozirgi tasdiqlangan ma'lumotlarga ko'ra {a_name} boshlang'ich narxi {pa_str} so'm, {b_name} esa {pb_str} so'm — ular orasidagi tafovut {diff_str} so'm (taxminan ${diff_usd}, ya'ni {diff_pct}%).
+
+## Asosiy xulosa va narx farqi
+
+{verdict_uz}
+
+## Yoqilg'i tizimi va kunlik xarajatlar
+
+- {a_name}: {fa_uz}.
+- {b_name}: {fb_uz}.
+
+Toshkent tirbandliklari, yozgi +45 °C harorat va viloyatlararo qatnovda aynan yoqilg'i turi hamda servis tarmog'i yillik xarajatlarni belgilab beradi.
+
+## Ikkilamchi bozor va likvidlik
+
+Bozordagi real ko'rsatkichlar shuni ko'rsatadiki, {resale_uz[0]}; {resale_uz[1]}. Qayta sotish tezligi va ehtiyot qismlar narxi bo'yicha har ikki modelni o'z vazifangizdan kelib chiqib baholang.
+
+## Keyingi qadamlar
+
+- Vazifa bo'yicha tanlash: [Oila, taksi va shahar uchun reytinglar](/vazifa/oila/)
+- Barcha juftliklar: [Boshqa avtomobillarni solishtirish](/solishtirish/)
+
+## Tez-tez so'raladigan savollar
+
+**{a_name} va {b_name} narxi qanchaga farq qiladi?**
+Boshlang'ich narxlar orasidagi farq {diff_str} so'm (≈${diff_usd} yoki {diff_pct}%): {ch_name} arzonroq kirish nuqtasini beradi.
+
+**{a_name} yoki {b_name} qaysi biri arzonroq xizmat ko'rsatiladi?**
+Xarajatlar yoqilg'i turiga ({fa_uz} vs {fb_uz}) va yillik yurish masofasiga bog'liq; shahar va viloyat servis mavjudligini oldindan tekshiring.
+"""
+        uz_q1 = f"{a_name} va {b_name} narx farqi qancha?"
+        uz_a1 = f"Farq {diff_str} so'm ({diff_pct}%): {a_name} — {pa_str} so'm, {b_name} — {pb_str} so'm."
+        uz_q2 = f"{a_name} va {b_name} qaysi yoqilg'i turlarida mavjud?"
+        uz_a2 = f"{a_name} ({fa_uz}) va {b_name} ({fb_uz}) variantlarida taklif etiladi."
+
+        ru_title = f"{a_name} или {b_name} — сравнение цен ({_fmt_mln(pa)} vs {_fmt_mln(pb)} млн сум) в Узбекистане"
+        ru_h1 = f"Сравнение {a_name} и {b_name}: цена, топливо и ликвидность в Узбекистане"
+        ru_desc = f"Сравниваем {a_name} ({pa_str} сум) и {b_name} ({pb_str} сум) для Узбекистана: разница {diff_str} сум ({diff_pct}%), топливо, вторичный рынок и итоговый вывод."
+        ru_body = f"""# {ru_h1}
+
+{leads_ru[idx % len(leads_ru)]} По подтверждённым данным рынка, минимальная цена {a_name} составляет {pa_str} сум, а {b_name} — {pb_str} сум. Разница между моделями равна {diff_str} сум (около ${diff_usd}, или {diff_pct}%).
+
+## Главный вывод
+
+{verdict_ru}
+
+## Топливо и эксплуатация
+
+- {a_name}: {fa_ru}.
+- {b_name}: {fb_ru}.
+
+В условиях пробок Ташкента, жары до +45 °C и дальних поездок по областям решающую роль играют тип силовой установки, стоимость расходников и наличие профильных сервисов.
+
+## Вторичный рынок и перепродажа
+
+По актуальной статистике, {resale_ru[0]}; {resale_ru[1]}. Перед покупкой сравните остаточную стоимость через 2–3 года и доступность автокредита.
+
+## Полезные разделы
+
+- Подбор под сценарий: [Автомобили под бюджет и задачи](/ru/vazifa/oila/)
+- Все пары: [Каталог сравнений автомобилей](/ru/solishtirish/)
+
+## Частые вопросы
+
+**Насколько отличаются цены {a_name} и {b_name} в Узбекистане?**
+Разница на старте составляет {diff_str} сум (≈${diff_usd}, {diff_pct}%): доступнее оказывается {ch_name}.
+
+**Чем отличаются {a_name} и {b_name} по типу топлива?**
+{a_name} предлагается в вариантах ({fa_ru}), а {b_name} — ({fb_ru}).
+"""
+        ru_q1 = f"Насколько отличаются цены {a_name} и {b_name}?"
+        ru_a1 = f"Разница составляет {diff_str} сум ({diff_pct}%): {a_name} от {pa_str} сум, {b_name} от {pb_str} сум."
+        ru_q2 = f"Какие типы топлива доступны у {a_name} и {b_name}?"
+        ru_a2 = f"Для {a_name} это {fa_ru}, для {b_name} — {fb_ru}."
+
+        variants = [
+            ("uz", uz_title, uz_h1, uz_desc, uz_body, uz_q1, uz_a1, uz_q2, uz_a2),
+            ("kr", uz_lat_to_cyr(uz_title), uz_lat_to_cyr(uz_h1), uz_lat_to_cyr(uz_desc), uz_lat_to_cyr(uz_body), uz_lat_to_cyr(uz_q1), uz_lat_to_cyr(uz_a1), uz_lat_to_cyr(uz_q2), uz_lat_to_cyr(uz_a2)),
+            ("ru", ru_title, ru_h1, ru_desc, ru_body, ru_q1, ru_a1, ru_q2, ru_a2),
+        ]
+        for lang, title, h1, desc, body, q1, a1, q2, a2 in variants:
+            slug = hreflang[lang]
+            jsonld = {
+                "@context": "https://schema.org",
+                "@graph": [
+                    {
+                        "@type": "ItemList",
+                        "name": h1,
+                        "itemListElement": [
+                            {
+                                "@type": "Vehicle", "name": a_name,
+                                "brand": {"@type": "Brand", "name": _display_brand(a["brand"])},
+                                "model": _display_model(a["model"]),
+                                "offers": {"@type": "Offer", "price": pa, "priceCurrency": "UZS"},
+                            },
+                            {
+                                "@type": "Vehicle", "name": b_name,
+                                "brand": {"@type": "Brand", "name": _display_brand(b["brand"])},
+                                "model": _display_model(b["model"]),
+                                "offers": {"@type": "Offer", "price": pb, "priceCurrency": "UZS"},
+                            },
+                        ],
+                    },
+                    {
+                        "@type": "FAQPage",
+                        "mainEntity": [
+                            {"@type": "Question", "name": q1, "acceptedAnswer": {"@type": "Answer", "text": a1}},
+                            {"@type": "Question", "name": q2, "acceptedAnswer": {"@type": "Answer", "text": a2}},
+                        ],
+                    },
+                ],
+            }
+            mdx = _render_mdx(slug, lang, "compare", title, h1, desc, hreflang, body, jsonld, {"models": [a["id"], b["id"]]})
+            pages.append({"slug": slug, "lang": lang, "page_type": "compare", "mdx": mdx})
+    return pages
+
+
 def run_pipeline(snapshot_dir: str, usd_to_uzs: int = 12900) -> dict:
     root = Path(snapshot_dir)
     listings = []
@@ -1331,6 +1552,7 @@ def run_pipeline(snapshot_dir: str, usd_to_uzs: int = 12900) -> dict:
     used_index = build_used_market_index(listings)
     seo_pages = build_trim_pages(listings, used_index, usd_to_uzs)
     seo_pages.extend(build_used_market_pages(listings, used_index, usd_to_uzs))
+    seo_pages.extend(build_compare_pages(listings, used_index, usd_to_uzs))
     return {
         "listings": listings,
         "used_market_index": used_index,

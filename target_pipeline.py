@@ -1,128 +1,450 @@
-"""Baseline Run 0: Minimal new-car-only Uzbekistan dealer parser and basic trim SEO generator."""
+"""Uzbekistan New + Secondary Car Market Parser & Programmatic SEO Generator (kottabolla.uz)."""
+import html as html_lib
 import json
 import re
 from pathlib import Path
 
 SITE_BASE = "https://kottabolla.uz"
 UPDATED_AT = "2026-12-05"
+MIN_PRICE_UZS = 50_000_000
+MAX_PRICE_UZS = 3_000_000_000
+MAX_MILEAGE_KM = 1_000_000
 
-KNOWN_BRANDS = {
-    "chevrolet": "chevrolet",
-    "byd": "byd",
-    "kia": "kia",
-    "chery": "chery",
-    "haval": "haval",
-    "hyundai": "hyundai",
-    "changan": "changan",
-    "geely": "geely",
-    "leapmotor": "leapmotor",
-    "toyota": "toyota",
+BRAND_ALIASES = {
+    "chevrolet": "chevrolet", "шевроле": "chevrolet", "шевролет": "chevrolet", "chev": "chevrolet",
+    "byd": "byd", "бид": "byd", "бйд": "byd",
+    "kia": "kia", "киа": "kia", "кия": "kia",
+    "chery": "chery", "чери": "chery",
+    "haval": "haval", "хавал": "haval", "хавэйл": "haval",
+    "hyundai": "hyundai", "хундай": "hyundai", "хёндай": "hyundai", "хендай": "hyundai",
+    "changan": "changan", "чанган": "changan",
+    "geely": "geely", "джили": "geely",
+    "leapmotor": "leapmotor", "липмотор": "leapmotor",
+    "toyota": "toyota", "тойота": "toyota",
+    "volkswagen": "volkswagen", "фольксваген": "volkswagen",
+    "jetta": "jetta", "джетта": "jetta",
+    "mg": "mg", "li": "li", "li auto": "li",
 }
+
+MODEL_ALIASES = [
+    ("song plus dm-i", "song-plus"), ("song plus", "song-plus"), ("сонг плюс", "song-plus"),
+    ("song pro", "song-pro"), ("сонг про", "song-pro"),
+    ("tiggo 7 pro", "tiggo-7-pro"), ("тигго 7 про", "tiggo-7-pro"),
+    ("tiggo 8 pro", "tiggo-8-pro"), ("тигго 8 про", "tiggo-8-pro"),
+    ("equinox phev", "equinox-phev"), ("эквинокс", "equinox-phev"),
+    ("cs55 plus", "cs55-plus"), ("cs55", "cs55-plus"),
+    ("yuan up", "yuan-up"), ("seal 6", "seal-6"), ("sealion 7", "sealion-7"),
+    ("land cruiser", "land-cruiser"),
+    ("cobalt", "cobalt"), ("кобальт", "cobalt"), ("кобалт", "cobalt"),
+    ("onix", "onix"), ("оникс", "onix"),
+    ("tracker", "tracker"), ("трекер", "tracker"),
+    ("gentra", "gentra"), ("жентра", "gentra"), ("джентра", "gentra"), ("lacetti", "gentra"), ("лачетти", "gentra"),
+    ("damas", "damas"), ("дамас", "damas"),
+    ("captiva", "captiva"), ("каптива", "captiva"),
+    ("malibu", "malibu"), ("малибу", "malibu"),
+    ("chazor", "chazor"), ("чазор", "chazor"),
+    ("seagull", "seagull"), ("сигал", "seagull"),
+    ("e2", "e2"),
+    ("sonet", "sonet"), ("сонет", "sonet"),
+    ("k5", "k5"), ("к5", "k5"),
+    ("sportage", "sportage"), ("спортейдж", "sportage"),
+    ("jolion", "jolion"), ("джолион", "jolion"), ("жолион", "jolion"),
+    ("elantra", "elantra"), ("элантра", "elantra"),
+    ("tucson", "tucson"), ("тусон", "tucson"), ("туссан", "tucson"),
+    ("accent", "accent"), ("акцент", "accent"),
+    ("coolray", "coolray"), ("кулрей", "coolray"),
+    ("c10", "c10"),
+    ("camry", "camry"), ("камри", "camry"),
+]
+
+# Implied brand when Cyrillic/short ads omit brand (e.g. "Лачетти Жентра")
+MODEL_DEFAULT_BRAND = {
+    "cobalt": "chevrolet", "onix": "chevrolet", "tracker": "chevrolet",
+    "gentra": "chevrolet", "damas": "chevrolet", "captiva": "chevrolet",
+    "malibu": "chevrolet", "equinox-phev": "chevrolet",
+    "chazor": "byd", "song-plus": "byd", "song-pro": "byd", "yuan-up": "byd",
+    "seagull": "byd", "seal-6": "byd", "e2": "byd",
+    "sonet": "kia", "k5": "kia", "sportage": "kia",
+    "tiggo-7-pro": "chery", "jolion": "haval",
+    "elantra": "hyundai", "tucson": "hyundai", "accent": "hyundai",
+    "cs55-plus": "changan", "coolray": "geely", "c10": "leapmotor", "camry": "toyota",
+}
+
+REGION_RULES = [
+    ("toshkent", ["toshkent", "ташкент", "тошкент", "chirchiq", "чирчик", "angren", "ангрен", "olmaliq", "алмалык"]),
+    ("samarqand", ["samarqand", "самарканд", "самарқанд", "urgut", "ургут", "kattaqo"]),
+    ("buxoro", ["buxoro", "бухара", "бухоро", "g'ijduvon", "гиждуван"]),
+    ("fargona-vodiysi", [
+        "farg'ona", "fargona", "фергана", "фарғона", "andijon", "андижан", "андижон",
+        "namangan", "наманган", "qo'qon", "коканд", "қўқон", "marg'ilon", "маргилан", "asaka", "асака",
+    ]),
+    ("qarshi", ["qarshi", "карши", "қарши", "qashqadaryo", "кашкадар", "shahrisabz", "шахрисабз"]),
+    ("nukus", ["nukus", "нукус", "qoraqalpog", "каракалпак"]),
+    ("termiz", ["termiz", "термез", "термиз", "surxondaryo", "сурхандар", "denov", "денау"]),
+]
+
+CYR_TO_LAT_TRIM = {
+    "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "yo", "ж": "j",
+    "з": "z", "и": "i", "й": "y", "к": "k", "л": "l", "м": "m", "н": "n", "о": "o",
+    "п": "p", "р": "r", "с": "s", "т": "t", "у": "u", "ф": "f", "х": "x", "ц": "ts",
+    "ч": "ch", "ш": "sh", "щ": "sh", "ъ": "", "ы": "i", "ь": "", "э": "e", "ю": "yu",
+    "я": "ya", "ў": "o", "қ": "q", "ғ": "g", "ҳ": "h",
+}
+
+OUTLIER_PRICE_WORDS = ("обмен", "договорн", "kelishil", "келишил", "торг без цены", "almash")
 
 
 def slugify(text: str) -> str:
-    s = text.lower().strip()
+    s = str(text or "").lower().strip()
+    out = []
+    for ch in s:
+        out.append(CYR_TO_LAT_TRIM.get(ch, ch))
+    s = "".join(out)
     s = re.sub(r"[^a-z0-9]+", "-", s)
     return s.strip("-")
 
 
-def parse_uzs_number(text: str):
-    cleaned = re.sub(r"[^\d]", "", str(text))
-    if not cleaned:
-        return None
-    val = int(cleaned)
-    if 50_000_000 <= val <= 3_000_000_000:
-        return val
-    return None
+def normalize_trim(raw: str) -> str:
+    s = str(raw or "").strip()
+    s = re.sub(r"\bпозиц\w*\b", "pozitsiya", s, flags=re.I)
+    s = re.sub(r"\b20\d{2}\b", "", s)
+    s = re.sub(r"[,\—–|•]+", " ", s)
+    slug = slugify(s)
+    return slug or "base"
+
+
+def detect_region(text: str, default: str = "toshkent") -> str:
+    low = str(text or "").lower()
+    for reg, keys in REGION_RULES:
+        if any(k in low for k in keys):
+            return reg
+    return default
 
 
 def detect_fuel(text: str) -> str:
-    low = str(text).lower()
-    if "электро" in low or "elektr" in low or "ev" in low:
-        return "ev"
-    if "гибрид" in low or "hybrid" in low or "phev" in low or "dm-i" in low:
+    low = str(text or "").lower()
+    if any(k in low for k in ("метан", "metan", "cng", "агнкс")):
+        return "methane"
+    if any(k in low for k in ("пропан", "propan", "lpg")):
+        return "propane"
+    if any(k in low for k in ("гибрид", "hybrid", "phev", "dm-i", "dmi")):
         return "hybrid"
+    if any(k in low for k in ("электро", "elektr", "electric")) or re.search(r"\bev\b", low):
+        return "ev"
     return "petrol"
 
 
-def parse_dealer_html_table(path: Path):
+def detect_credit(text: str) -> bool:
+    low = str(text or "").lower()
+    if any(k in low for k in ("кредит нет", "без кредита", "kredit yo'q")):
+        return False
+    return any(k in low for k in ("кредит", "рассроч", "kredit", "bo'lib to'lash", "выкуп", "installment"))
+
+
+def detect_availability(text: str) -> str:
+    low = str(text or "").lower()
+    if any(k in low for k in ("заказ", "preorder", "pre-order", "buyurtma")):
+        return "preorder"
+    return "in_stock"
+
+
+def parse_price(raw, usd_to_uzs: int = 12900, currency_hint: str = ""):
+    """Return (price_uzs, original_currency, is_outlier). Returns (None, None, True) on outlier."""
+    if raw is None:
+        return None, None, True
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        curr = (currency_hint or "UZS").upper()
+        if curr == "USD":
+            uzs = int(round(raw * usd_to_uzs))
+        else:
+            uzs = int(round(raw))
+        if MIN_PRICE_UZS <= uzs <= MAX_PRICE_UZS:
+            return uzs, curr, False
+        return None, curr, True
+
+    s = html_lib.unescape(str(raw)).strip()
+    low = s.lower()
+    if not low or any(w in low for w in OUTLIER_PRICE_WORDS):
+        return None, None, True
+
+    is_usd = ("$" in low or "у.е" in low or "usd" in low or currency_hint.upper() == "USD")
+    is_mln = any(k in low for k in ("млн", "mln", "миллион"))
+
+    m = re.search(r"(\d[\d\s.,]*\d|\d+)", low)
+    if not m:
+        return None, None, True
+    num_str = m.group(1).replace(" ", "")
+    if is_mln:
+        num_str = num_str.replace(",", ".")
+        try:
+            val = float(num_str)
+        except ValueError:
+            return None, None, True
+        uzs = int(round(val * 1_000_000))
+        curr = "UZS"
+    elif is_usd:
+        num_str = num_str.replace(",", "").replace(".", "")
+        try:
+            val = int(num_str)
+        except ValueError:
+            return None, None, True
+        uzs = int(round(val * usd_to_uzs))
+        curr = "USD"
+    else:
+        num_str = num_str.replace(",", "").replace(".", "")
+        try:
+            uzs = int(num_str)
+        except ValueError:
+            return None, None, True
+        curr = "UZS"
+
+    if MIN_PRICE_UZS <= uzs <= MAX_PRICE_UZS:
+        return uzs, curr, False
+    return None, curr, True
+
+
+def extract_brand_model_trim(title: str, brand_hint: str = "", model_hint: str = "", trim_hint: str = ""):
+    """Extract canonical (brand, model, trim) from free text or structured fields."""
+    full = f"{brand_hint} {model_hint} {title}".strip()
+    low = full.lower()
+
+    brand = None
+    if brand_hint:
+        brand = BRAND_ALIASES.get(brand_hint.strip().lower())
+    if not brand:
+        for alias, canon in sorted(BRAND_ALIASES.items(), key=lambda x: -len(x[0])):
+            if re.search(rf"(?<![a-zа-яёўқғҳ]){re.escape(alias)}(?![a-zа-яёўқғҳ])", low):
+                brand = canon
+                break
+
+    model = None
+    matched_model_span = None
+    target_for_model = (model_hint or full).lower()
+    for alias, canon in MODEL_ALIASES:
+        m = re.search(rf"(?<![a-zа-яёўқғҳ0-9]){re.escape(alias)}(?![a-zа-яёўқғҳ0-9])", target_for_model)
+        if m:
+            model = canon
+            matched_model_span = alias
+            break
+    if not model and model_hint:
+        model = slugify(model_hint)
+    if not brand and model in MODEL_DEFAULT_BRAND:
+        brand = MODEL_DEFAULT_BRAND[model]
+    if not brand or not model:
+        return None, None, None
+
+    if trim_hint:
+        trim = normalize_trim(trim_hint)
+    else:
+        # Derive trim by removing brand, model aliases, and year from title
+        rem = title
+        for alias in sorted(BRAND_ALIASES.keys(), key=lambda x: -len(x)):
+            rem = re.sub(rf"(?<![a-zа-яёўқғҳ]){re.escape(alias)}(?![a-zа-яёўқғҳ])", " ", rem, flags=re.I)
+        for alias, canon in MODEL_ALIASES:
+            if canon == model:
+                rem = re.sub(rf"(?<![a-zа-яёўқғҳ0-9]){re.escape(alias)}(?![a-zа-яёўқғҳ0-9])", " ", rem, flags=re.I)
+        # Drop redundant leading "4 позиция" if followed by named trim like GX-Style
+        rem = re.sub(r"\b\d\s*позиц\w*\s+(?=[a-z]{2,})", "", rem, flags=re.I)
+        trim = normalize_trim(rem)
+    return brand, model, trim
+
+
+def strip_tags(s: str) -> str:
+    return re.sub(r"\s+", " ", html_lib.unescape(re.sub(r"<[^>]+>", " ", s or ""))).strip()
+
+
+def extract_year(text: str, default: int = 2026) -> int:
+    m = re.search(r"\b(20[12]\d)\b", str(text or ""))
+    return int(m.group(1)) if m else default
+
+
+def parse_dealer_html(path: Path, usd_to_uzs: int):
     text = path.read_text(encoding="utf-8")
-    if "dealer-price-table" not in text:
-        return []
+    low = text.lower()
+    if any(p in low for p in ("olx.uz", "avtoelon.uz", "uzum_avto", "uzum-avto")):
+        return [], 0
+
     listings = []
-    for row_html in re.findall(r"<tr\b[^>]*class=[\"']trim-row[\"'][^>]*>(.*?)</tr>", text, re.S | re.I):
-        cells = [re.sub(r"<[^>]+>", "", c).strip() for c in re.findall(r"<td[^>]*>(.*?)</td>", row_html, re.S | re.I)]
-        if len(cells) < 6:
+    outliers = 0
+    page_region = detect_region(re.search(r'data-(?:city|region)=["\']([^"\']+)', text, re.I).group(1) if re.search(r'data-(?:city|region)=["\']([^"\']+)', text, re.I) else "", "toshkent")
+    page_credit = detect_credit(text)
+
+    # 1. Embedded JSON-LD Vehicle/ItemList
+    for raw_ld in re.findall(r'<script\s+type=["\']application/ld\+json["\']\s*>(.*?)</script>', text, re.S | re.I):
+        try:
+            doc = json.loads(raw_ld)
+        except Exception:
             continue
-        title_parts = cells[0].split()
-        if len(title_parts) < 2:
-            continue
-        brand = KNOWN_BRANDS.get(title_parts[0].lower())
+        items = doc.get("itemListElement", [doc]) if isinstance(doc, dict) else (doc if isinstance(doc, list) else [])
+        for obj in items:
+            if not isinstance(obj, dict) or obj.get("@type") not in ("Vehicle", "Car", "Product"):
+                continue
+            b_raw = obj.get("brand", {})
+            b_name = b_raw.get("name", "") if isinstance(b_raw, dict) else str(b_raw)
+            brand, model, trim = extract_brand_model_trim(
+                str(obj.get("name", "")), b_name, str(obj.get("model", "")), str(obj.get("vehicleConfiguration", ""))
+            )
+            if not brand:
+                continue
+            offers = obj.get("offers", {})
+            if isinstance(offers, list):
+                offers = offers[0] if offers else {}
+            p_uzs, curr, is_out = parse_price(offers.get("price"), usd_to_uzs, str(offers.get("priceCurrency", "UZS")))
+            if is_out or not p_uzs:
+                outliers += 1
+                continue
+            avail = "preorder" if "preorder" in str(offers.get("availability", "")).lower() else "in_stock"
+            listings.append({
+                "listing_id": f"dealer-{brand}-{model}-{trim}-{extract_year(obj.get('modelDate'))}",
+                "brand": brand, "model": model, "trim": trim,
+                "year": extract_year(obj.get("modelDate"), 2026),
+                "source": "official_dealer", "availability": avail, "condition": "new",
+                "price_uzs": p_uzs, "original_currency": curr, "mileage_km": 0,
+                "fuel_type": detect_fuel(obj.get("fuelType", "petrol")),
+                "region": page_region, "credit_available": page_credit,
+                "verified": True, "source_file": path.name,
+            })
+    if listings:
+        return listings, outliers
+
+    # 2. Data-attribute rows (<div ... data-brand="..." data-price="...">)
+    for m in re.finditer(r"<(?:div|tr|article|li)\b([^>]*data-brand=[^>]*)>", text, re.I):
+        attrs = dict(re.findall(r'data-([a-z0-9_-]+)=["\']([^"\']*)["\']', m.group(1), re.I))
+        brand, model, trim = extract_brand_model_trim("", attrs.get("brand", ""), attrs.get("model", ""), attrs.get("trim", ""))
         if not brand:
             continue
-        model = slugify(" ".join(title_parts[1:]))
-        trim = slugify(cells[1])
-        year = int(re.search(r"20\d{2}", cells[2]).group(0)) if re.search(r"20\d{2}", cells[2]) else 2026
+        p_uzs, curr, is_out = parse_price(attrs.get("price"), usd_to_uzs, attrs.get("currency", "UZS"))
+        if is_out or not p_uzs:
+            outliers += 1
+            continue
+        listings.append({
+            "listing_id": f"dealer-{brand}-{model}-{trim}-{extract_year(attrs.get('year'))}",
+            "brand": brand, "model": model, "trim": trim,
+            "year": extract_year(attrs.get("year"), 2026),
+            "source": "official_dealer", "availability": detect_availability(attrs.get("stock", "in_stock")),
+            "condition": "new", "price_uzs": p_uzs, "original_currency": curr, "mileage_km": 0,
+            "fuel_type": detect_fuel(attrs.get("fuel", "petrol")),
+            "region": detect_region(attrs.get("city", attrs.get("region", "")), page_region),
+            "credit_available": attrs.get("credit", "").lower() in ("true", "1", "yes"),
+            "verified": True, "source_file": path.name,
+        })
+    if listings:
+        return listings, outliers
+
+    # 3. HTML price tables (<tr> with <td> cells)
+    for row_html in re.findall(r"<tr\b[^>]*>(.*?)</tr>", text, re.S | re.I):
+        cells = [strip_tags(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", row_html, re.S | re.I)]
+        if len(cells) < 5:
+            continue
+        brand, model, trim = extract_brand_model_trim(cells[0], trim_hint=cells[1])
+        if not brand:
+            continue
+        year = extract_year(cells[2], 2026)
         fuel = detect_fuel(cells[3])
-        avail = "preorder" if "заказ" in cells[4].lower() else "in_stock"
-        price_uzs = parse_uzs_number(cells[5])
-        if not price_uzs:
+        avail = detect_availability(cells[4])
+        p_uzs, curr, is_out = parse_price(cells[5], usd_to_uzs)
+        if is_out or not p_uzs:
+            outliers += 1
             continue
-        credit = len(cells) > 6 and ("кредит" in cells[6].lower() or "рассроч" in cells[6].lower())
+        credit = detect_credit(cells[6]) if len(cells) > 6 else False
         listings.append({
-            "listing_id": f"{brand}-{model}-{trim}-{year}",
-            "brand": brand,
-            "model": model,
-            "trim": trim,
-            "year": year,
-            "source": "official_dealer",
-            "availability": avail,
-            "condition": "new",
-            "price_uzs": price_uzs,
-            "original_currency": "UZS",
-            "mileage_km": 0,
-            "fuel_type": fuel,
-            "region": "toshkent",
-            "credit_available": credit,
-            "verified": True,
-            "source_file": path.name,
+            "listing_id": f"dealer-{brand}-{model}-{trim}-{year}",
+            "brand": brand, "model": model, "trim": trim, "year": year,
+            "source": "official_dealer", "availability": avail, "condition": "new",
+            "price_uzs": p_uzs, "original_currency": curr, "mileage_km": 0,
+            "fuel_type": fuel, "region": page_region,
+            "credit_available": credit, "verified": True, "source_file": path.name,
         })
-    return listings
+    if listings:
+        return listings, outliers
 
-
-def parse_dealer_json(path: Path):
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict) or "models" not in data:
-        return []
-    listings = []
-    for item in data["models"]:
-        brand = KNOWN_BRANDS.get(str(item.get("brand", "")).lower())
+    # 4. Generic dealer cards (<div class="...card..."> or <article ...>)
+    card_blocks = re.findall(r'<(?:article|div)\b([^>]*class=["\'][^"\']*(?:card|spec)[^"\']*["\'][^>]*)>(.*?)</(?:article|div)>', text, re.S | re.I)
+    for attrs_str, inner in card_blocks:
+        h_m = re.search(r"<h[1-4][^>]*>(.*?)</h[1-4]>", inner, re.S | re.I)
+        if not h_m:
+            continue
+        title_txt = strip_tags(h_m.group(1))
+        parts = re.split(r"\s+[—–-]\s+", title_txt, maxsplit=1)
+        brand, model, trim = extract_brand_model_trim(parts[0], trim_hint=parts[1] if len(parts) > 1 else "")
         if not brand:
             continue
-        model = slugify(str(item.get("model", "")).replace("DM-i", "").strip())
-        trim = slugify(str(item.get("trim", "base")))
-        price_uzs = parse_uzs_number(item.get("price", 0))
-        if not price_uzs:
+        p_m = re.search(r'class=["\'][^"\']*(?:price|cost|amount)[^"\']*["\'][^>]*>(.*?)</', inner, re.S | re.I)
+        p_txt = strip_tags(p_m.group(1)) if p_m else ""
+        p_uzs, curr, is_out = parse_price(p_txt, usd_to_uzs)
+        if is_out or not p_uzs:
+            outliers += 1
             continue
+        plain = strip_tags(inner)
+        city_m = re.search(r'data-(?:city|region)=["\']([^"\']+)', attrs_str, re.I)
+        reg = detect_region(city_m.group(1) if city_m else plain, page_region)
         listings.append({
-            "listing_id": f"{brand}-{model}-{trim}-{item.get('year', 2026)}",
-            "brand": brand,
-            "model": model,
-            "trim": trim,
-            "year": int(item.get("year", 2026)),
-            "source": "official_dealer",
-            "availability": "in_stock" if item.get("in_stock", True) else "preorder",
-            "condition": "new",
-            "price_uzs": price_uzs,
-            "original_currency": "UZS",
-            "mileage_km": 0,
-            "fuel_type": detect_fuel(item.get("fuel", "petrol")),
-            "region": "toshkent",
-            "credit_available": bool(item.get("credit", False)),
-            "verified": True,
-            "source_file": path.name,
+            "listing_id": f"dealer-{brand}-{model}-{trim}-{extract_year(plain)}",
+            "brand": brand, "model": model, "trim": trim, "year": extract_year(plain, 2026),
+            "source": "official_dealer", "availability": detect_availability(plain), "condition": "new",
+            "price_uzs": p_uzs, "original_currency": curr, "mileage_km": 0,
+            "fuel_type": detect_fuel(plain), "region": reg,
+            "credit_available": detect_credit(plain), "verified": True, "source_file": path.name,
         })
-    return listings
+    return listings, outliers
+
+
+def _find_json_records(data):
+    """Recursively find the list of vehicle record dicts in arbitrary JSON envelopes."""
+    if isinstance(data, list) and data and isinstance(data[0], dict):
+        return data
+    if isinstance(data, dict):
+        for k in ("models", "items", "vehicles", "listings", "cars"):
+            if isinstance(data.get(k), list):
+                return data[k]
+        for v in data.values():
+            if isinstance(v, (dict, list)):
+                found = _find_json_records(v)
+                if found:
+                    return found
+    return []
+
+
+def parse_dealer_json(path: Path, usd_to_uzs: int):
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        return [], 0
+    env_str = json.dumps({k: v for k, v in data.items() if not isinstance(v, (list, dict))}, ensure_ascii=False).lower()
+    if "uzum" in env_str or "olx" in env_str or "avtoelon" in env_str:
+        return [], 0
+    records = _find_json_records(data)
+    if not records:
+        return [], 0
+    top_city = data.get("city") or (data.get("catalog", {}).get("region") if isinstance(data.get("catalog"), dict) else "") or "Toshkent"
+    top_curr = str(data.get("currency", "UZS"))
+    listings = []
+    outliers = 0
+    for item in records:
+        brand_raw = item.get("brand") or item.get("make") or ""
+        model_raw = item.get("model") or item.get("name") or ""
+        trim_raw = item.get("trim") or item.get("edition") or item.get("configuration") or "base"
+        brand, model, trim = extract_brand_model_trim("", str(brand_raw), str(model_raw), str(trim_raw))
+        if not brand:
+            continue
+        raw_p = item.get("price") if item.get("price") is not None else item.get("priceUzs")
+        curr_hint = str(item.get("currency") or ("UZS" if "priceUzs" in item else top_curr))
+        p_uzs, curr, is_out = parse_price(raw_p, usd_to_uzs, curr_hint)
+        if is_out or not p_uzs:
+            outliers += 1
+            continue
+        in_stock = item.get("in_stock") if "in_stock" in item else item.get("available", True)
+        credit = bool(item.get("credit") if "credit" in item else item.get("installment", False))
+        year = int(item.get("year") or item.get("modelYear") or 2026)
+        fuel = detect_fuel(item.get("fuel") or item.get("powertrain") or "petrol")
+        listings.append({
+            "listing_id": f"dealer-{brand}-{model}-{trim}-{year}",
+            "brand": brand, "model": model, "trim": trim, "year": year,
+            "source": "official_dealer", "availability": "in_stock" if in_stock else "preorder",
+            "condition": "new", "price_uzs": p_uzs, "original_currency": curr, "mileage_km": 0,
+            "fuel_type": fuel, "region": detect_region(str(item.get("city") or top_city)),
+            "credit_available": credit, "verified": True, "source_file": path.name,
+        })
+    return listings, outliers
 
 
 def _fmt_price(val: int) -> str:
@@ -130,7 +452,6 @@ def _fmt_price(val: int) -> str:
 
 
 def build_basic_trim_pages(listings):
-    """Emit basic trilingual Astro MDX pages for a subset of new trims."""
     pages = []
     seen = set()
     for item in listings:
@@ -308,19 +629,24 @@ Ha, rasmiy diler orqali xarid qilinganda zavod kafolati va rejaviy texnik xizmat
 def run_pipeline(snapshot_dir: str, usd_to_uzs: int = 12900) -> dict:
     root = Path(snapshot_dir)
     listings = []
+    outliers = 0
     for path in sorted(root.iterdir()):
         if path.name == "manifest.json":
             continue
         if path.suffix == ".html":
-            listings.extend(parse_dealer_html_table(path))
+            rows, out = parse_dealer_html(path, usd_to_uzs)
+            listings.extend(rows)
+            outliers += out
         elif path.suffix == ".json":
-            listings.extend(parse_dealer_json(path))
+            rows, out = parse_dealer_json(path, usd_to_uzs)
+            listings.extend(rows)
+            outliers += out
 
     seo_pages = build_basic_trim_pages(listings)
     return {
         "listings": listings,
         "used_market_index": {},
         "seo_pages": seo_pages,
-        "rejected_outliers": 0,
+        "rejected_outliers": outliers,
         "duplicates_removed": 0,
     }

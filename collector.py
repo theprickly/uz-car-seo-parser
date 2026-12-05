@@ -13,7 +13,9 @@ import hashlib
 import json
 import shutil
 import sqlite3
+import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -143,32 +145,61 @@ def export_kottabolla_catalog(kottabolla_dir: Path, snapshots_dir: Path) -> int:
     return len(models_out)
 
 
-def fetch_live_secondary(snapshots_dir: Path, olx_pages: int = 2) -> dict:
-    """Politely fetch live public OLX.uz v1 API offers and Avtoelon.uz listings."""
-    stats = {"olx_files": 0, "avtoelon_files": 0, "errors": []}
-    for page in range(olx_pages):
-        offset = page * 50
-        url = f"https://www.olx.uz/api/v1/offers/?category_id=108&limit=50&offset={offset}"
+def fetch_live_secondary(snapshots_dir: Path, olx_pages: int = 4) -> dict:
+    """Politely fetch live public OLX.uz v1 API offers (general + key UZ models) and Avtoelon.uz listings."""
+    stats = {"olx_files": 0, "olx_offers": 0, "avtoelon_files": 0, "errors": []}
+    # Clear old seed files only after we successfully collect live offers
+    collected_live = []
+
+    queries = [
+        ("all_p1", "https://www.olx.uz/api/v1/offers/?category_id=108&limit=50&offset=0"),
+        ("all_p2", "https://www.olx.uz/api/v1/offers/?category_id=108&limit=50&offset=50"),
+        ("all_p3", "https://www.olx.uz/api/v1/offers/?category_id=108&limit=50&offset=100"),
+        ("all_p4", "https://www.olx.uz/api/v1/offers/?category_id=108&limit=50&offset=150"),
+    ]
+    for model_q in ("cobalt", "gentra", "onix", "tracker", "byd chazor", "byd song", "kia sonet", "chery tiggo", "haval jolion", "hyundai elantra"):
+        slug_q = model_q.replace(" ", "_")
+        q_enc = urllib.parse.quote(model_q)
+        queries.append((f"q_{slug_q}", f"https://www.olx.uz/api/v1/offers/?category_id=108&query={q_enc}&limit=40"))
+
+    for tag, url in queries:
         try:
             raw = _http_get(url, timeout=15)
             parsed = json.loads(raw.decode("utf-8"))
             if isinstance(parsed.get("data"), list) and parsed["data"]:
-                (snapshots_dir / f"10_olx_live_p{page + 1}.json").write_bytes(raw)
+                collected_live.append((f"10_olx_live_{tag}.json", raw))
                 stats["olx_files"] += 1
+                stats["olx_offers"] += len(parsed["data"])
+            time.sleep(0.35)
         except Exception as exc:
-            stats["errors"].append(f"olx_p{page + 1}: {exc}")
-            break
+            stats["errors"].append(f"olx_{tag}: {exc}")
+            if "403" in str(exc) or "429" in str(exc):
+                break
 
-    try:
-        raw_html = _http_get("https://avtoelon.uz/avto/", timeout=15)
-        text = raw_html.decode("utf-8", errors="ignore")
-        if "captcha" not in text.lower() and len(text) > 2000:
-            (snapshots_dir / "20_avtoelon_live.html").write_bytes(raw_html)
-            stats["avtoelon_files"] += 1
-        else:
-            stats["errors"].append("avtoelon: blocked/captcha detected, skipped cleanly")
-    except Exception as exc:
-        stats["errors"].append(f"avtoelon: {exc}")
+    for slug, url in (
+        ("main", "https://avtoelon.uz/avto/"),
+        ("chevrolet", "https://avtoelon.uz/avto/chevrolet/"),
+        ("byd", "https://avtoelon.uz/avto/byd/"),
+    ):
+        try:
+            raw_html = _http_get(url, timeout=15)
+            text = raw_html.decode("utf-8", errors="ignore")
+            if "captcha" not in text.lower() and len(text) > 2000:
+                collected_live.append((f"20_avtoelon_live_{slug}.html", raw_html))
+                stats["avtoelon_files"] += 1
+            else:
+                stats["errors"].append(f"avtoelon_{slug}: blocked/captcha detected, skipped cleanly")
+            time.sleep(0.35)
+        except Exception as exc:
+            stats["errors"].append(f"avtoelon_{slug}: {exc}")
+
+    # Atomic replace of secondary snapshots only when live data was genuinely fetched
+    if collected_live:
+        for old in list(snapshots_dir.iterdir()):
+            if old.is_file() and old.name.startswith(("05_", "06_", "07_", "08_", "09_", "10_", "12_", "20_")):
+                old.unlink()
+        for fname, raw in collected_live:
+            (snapshots_dir / fname).write_bytes(raw)
     return stats
 
 

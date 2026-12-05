@@ -21,7 +21,12 @@ HREFLANG_RE = re.compile(r'<link\s+rel=["\']alternate["\']\s+hreflang=["\']([^"\
 PHONE_RE = re.compile(r"\+998[\s\-]?\d{2}[\s\-]?\d{3}[\s\-]?\d{2}[\s\-]?\d{2}")
 
 
-def _resolves(site_dir: Path, path: str) -> bool:
+def _resolves(site_dir: Path, path: str, base_path: str = "") -> bool:
+    bp = base_path.rstrip("/")
+    if bp and path.startswith(bp + "/"):
+        path = path[len(bp):]
+    elif bp and path == bp:
+        path = "/"
     if path == "/":
         return (site_dir / "index.html").is_file()
     rel = path.lstrip("/")
@@ -37,6 +42,8 @@ def verify(dist_dir: Path = DIST_DIR) -> int:
     site_dir = dist_dir / "site"
     data_dir = dist_dir / "data"
     errors = []
+    rep_path = data_dir / "pipeline-report.json"
+    base_path = json.loads(rep_path.read_text(encoding="utf-8")).get("base_path", "") if rep_path.is_file() else ""
 
     if not site_dir.is_dir():
         print("ERROR: dist/site directory missing")
@@ -84,7 +91,7 @@ def verify(dist_dir: Path = DIST_DIR) -> int:
         # Check internal links
         for href in HREF_RE.findall(txt):
             checked_links += 1
-            if not _resolves(site_dir, href):
+            if not _resolves(site_dir, href, base_path):
                 errors.append(f"Broken internal link in {rel}: {href}")
         # Check hreflang alternates
         hls = dict(HREFLANG_RE.findall(txt))

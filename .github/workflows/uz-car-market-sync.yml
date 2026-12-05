@@ -1,21 +1,23 @@
-name: UZ Car Market Daily Sync & Deploy
+name: UZ Car Market Cloud Sync & Deploy
 
 on:
   schedule:
-    - cron: "0 2 * * *" # 07:00 Tashkent daily
+    - cron: "0 */3 * * *" # every 3 hours (automatic overnight collection)
   workflow_dispatch:
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
 
 concurrency:
   group: uz-car-market-sync
   cancel-in-progress: false
 
 jobs:
-  sync-build-deploy:
+  sync-and-build:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,14 +30,61 @@ jobs:
       - name: Verify locked eval.py integrity
         run: shasum -a 256 -c .eval.sha256
 
-      - name: Run live sync, build 3-lang site & verify SEO gate
-        run: |
-          python3 run_all.py --live
-          python3 test_service.py
+      - name: Sync latest official kottabolla.uz SQLite catalog
+        run: git clone --depth 1 https://github.com/theprickly/kottabolla.git ../kottabolla-ref
 
-      - name: Deploy static site to Cloudflare Workers (when secrets set)
+      - name: Live collect (cbu.uz + OLX.uz v1 API + Avtoelon), build & verify
+        run: |
+          python3 run_all.py --live --base-path /uz-car-seo-parser --export-out out
+          python3 test_service.py
+          cat out/MORNING_REPORT.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Commit fresh market index & morning report to repo
+        run: |
+          git config user.name "uz-car-market-bot"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add out/
+          if ! git diff --cached --quiet; then
+            git commit -m "data: live UZ car market sync ($(date -u +%F\ %H:%M\ UTC))"
+            git push origin HEAD:main
+          else
+            echo "No changes in out/."
+          fi
+
+      - name: Upload full dist/ artifact (site + Astro MDX + JSON/MJS)
+        uses: actions/upload-artifact@v4
+        with:
+          name: uz-car-market-dist
+          path: dist/
+          retention-days: 30
+
+      - name: Prepare GitHub Pages artifact
+        uses: actions/configure-pages@v5
+        continue-on-error: true
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        continue-on-error: true
+        with:
+          path: dist/site
+
+      - name: Deploy static site to Cloudflare Workers (when secrets configured)
         if: env.CLOUDFLARE_API_TOKEN != ''
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: npx --yes wrangler@4.170.0 deploy --message "daily-market-sync $(date -u +%F)"
+        run: |
+          python3 run_all.py --base-path ""
+          npx --yes wrangler@4.170.0 deploy --message "cloud-sync $(date -u +%F-%H%M)"
+
+  deploy-pages:
+    needs: sync-and-build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+        continue-on-error: true

@@ -418,7 +418,65 @@ render();
             _write_page(site_dir, hl[lang], _html_shell(lang, title, title, f"{SITE_BASE}{hl[lang]}", hl, html_body), urls)
 
 
-def build_all(snapshots_dir: Path, dist_dir: Path, usd_to_uzs: int = 12900) -> dict:
+def _apply_base_path(html_doc: str, base_path: str) -> str:
+    bp = base_path.rstrip("/")
+    if not bp:
+        return html_doc
+    # Prefix internal href="/..." (skip protocol-relative // and already-prefixed)
+    html_doc = re.sub(rf'href="/(?!/{bp.lstrip("/")}/|/)', f'href="{bp}/', html_doc)
+    html_doc = html_doc.replace(f'href="{bp}{bp}/', f'href="{bp}/')
+    # Prefix JS client card hrefs too
+    html_doc = html_doc.replace('"href": "/', f'"href": "{bp}/')
+    return html_doc
+
+
+def _build_morning_report(res: dict, report: dict, sync_info: dict = None) -> str:
+    listings = res["listings"]
+    used_idx = res["used_market_index"]
+    by_src = {}
+    for x in listings:
+        by_src[x["source"]] = by_src.get(x["source"], 0) + 1
+    src_line = ", ".join(f"`{k}`: {v}" for k, v in sorted(by_src.items()))
+    lines = [
+        "# Отчёт авторынка Узбекистана — kottabolla.uz",
+        "",
+        f"- **Обновлено (UTC)**: `{report['built_at']}`",
+        f"- **Курс USD → UZS**: `{tp._fmt_price(report['usd_to_uzs'])} сум`" + (f" ({sync_info.get('rate_source')})" if sync_info else ""),
+        f"- **Всего очищенных объявлений**: **{report['listings_total']}** (`{report['listings_new']}` новых дилерских + `{report['listings_used']}` вторичка)",
+        f"- **По источникам**: {src_line}",
+        f"- **Отсеяно выбросов**: `{report['rejected_outliers']}` · **Удалено дублей**: `{report['duplicates_removed']}`",
+        f"- **Сгенерировано страниц**: **{report['html_site_urls']}** HTML (`{report['seo_mdx_pages']}` Astro MDX на 3 языках)",
+        "",
+        "## Индекс вторичного рынка (`used_market_index`)",
+        "",
+        "| Модель | Медиана (сум) | Медиана ($) | Диапазон (млн) | Средний пробег | Снижение vs новый | Выборка | Топливо |",
+        "|---|---:|---:|---:|---:|---:|---:|---|",
+    ]
+    usd = report["usd_to_uzs"]
+    for mk, st in sorted(used_idx.items(), key=lambda kv: (-kv[1]["sample_size"], kv[0])):
+        name = f"{tp._display_brand(st['brand'])} {tp._display_model(st['model'])}"
+        med_s = tp._fmt_price(st["median_price_uzs"])
+        med_u = tp._fmt_price(int(round(st["median_price_uzs"] / usd)))
+        rng = f"{tp._fmt_mln(st['min_price_uzs'])}–{tp._fmt_mln(st['max_price_uzs'])}"
+        km = tp._fmt_price(st["avg_mileage_km"])
+        dep = f"−{st['depreciation_vs_new_pct']}%" if st["depreciation_vs_new_pct"] is not None else "—"
+        fuels = ", ".join(f"{f}:{c}" for f, c in sorted(st["fuel_breakdown"].items(), key=lambda kv: -kv[1]))
+        lines.append(f"| {name} | {med_s} | ${med_u} | {rng} | {km} км | {dep} | {st['sample_size']} | {fuels} |")
+    if sync_info and sync_info.get("live_fetch"):
+        lf = sync_info["live_fetch"]
+        lines.extend([
+            "",
+            "## Статус живого сбора (`--live`)",
+            f"- OLX.uz API: `{lf.get('olx_files', 0)}` файлов (`{lf.get('olx_offers', 0)}` сырых объявлений)",
+            f"- Avtoelon.uz: `{lf.get('avtoelon_files', 0)}` файлов",
+        ])
+        if lf.get("errors"):
+            lines.append("- Предупреждения / ограничения: " + "; ".join(lf["errors"][:5]))
+    return "\n".join(lines) + "\n"
+
+
+def build_all(snapshots_dir: Path, dist_dir: Path, usd_to_uzs: int = 12900, base_path: str = "", sync_info: dict = None) -> dict:
+    bp = base_path.rstrip("/")
     res = tp.run_pipeline(str(snapshots_dir), usd_to_uzs=usd_to_uzs)
     mdx_dir = dist_dir / "mdx"
     data_dir = dist_dir / "data"
@@ -449,16 +507,22 @@ def build_all(snapshots_dir: Path, dist_dir: Path, usd_to_uzs: int = 12900) -> d
             fm.get("canonical", f"{SITE_BASE}{slug}"), fm.get("hreflang", {"uz": "/", "kr": "/kr/", "ru": "/ru/"}),
             content_html, ld_blocks,
         )
-        _write_page(site_dir, slug, html_doc, urls)
+        _write_page(site_dir, slug, _apply_base_path(html_doc, bp), urls)
 
     # 3. Export homepages & directory hubs
     _build_home_and_hubs(site_dir, res, usd_to_uzs, urls)
+    if bp:
+        # Apply base_path to homepages & hub pages written by _build_home_and_hubs
+        for hub_slug in set(urls) - {p["slug"] for p in res["seo_pages"]}:
+            rel = hub_slug.strip("/")
+            hf = (site_dir / rel / "index.html") if rel else (site_dir / "index.html")
+            if hf.is_file():
+                hf.write_text(_apply_base_path(hf.read_text(encoding="utf-8"), bp), encoding="utf-8")
 
     # 4. 404.html, robots.txt, sitemap.xml, llms.txt
-    (site_dir / "404.html").write_text(
-        _html_shell("uz", "404 — Sahifa topilmadi", "Sahifa topilmadi", f"{SITE_BASE}/404.html", {"uz": "/", "kr": "/kr/", "ru": "/ru/"}, '<section class="hero"><h1>404</h1><p class="lead">Sahifa topilmadi / Страница не найдена. <a href="/">Bosh sahifaga qaytish</a></p></section>'),
-        encoding="utf-8",
-    )
+    err_404 = _html_shell("uz", "404 — Sahifa topilmadi", "Sahifa topilmadi", f"{SITE_BASE}/404.html", {"uz": "/", "kr": "/kr/", "ru": "/ru/"}, '<section class="hero"><h1>404</h1><p class="lead">Sahifa topilmadi / Страница не найдена. <a href="/">Bosh sahifaga qaytish</a></p></section>')
+    (site_dir / "404.html").write_text(_apply_base_path(err_404, bp), encoding="utf-8")
+    (site_dir / ".nojekyll").write_text("", encoding="utf-8")
     (site_dir / "robots.txt").write_text(f"User-agent: *\nAllow: /\nSitemap: {SITE_BASE}/sitemap.xml\n", encoding="utf-8")
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     sm_entries = "\n".join(f"  <url><loc>{SITE_BASE}{u}</loc><lastmod>{today}</lastmod></url>" for u in sorted(set(urls)))
@@ -474,7 +538,7 @@ def build_all(snapshots_dir: Path, dist_dir: Path, usd_to_uzs: int = 12900) -> d
         encoding="utf-8",
     )
 
-    # 5. Export JSON & Kottabolla ES-module feeds
+    # 5. Export JSON, ES-module & Morning Report
     (data_dir / "market-listings.json").write_text(json.dumps(res["listings"], ensure_ascii=False, indent=2), encoding="utf-8")
     (data_dir / "used-market-index.json").write_text(json.dumps(res["used_market_index"], ensure_ascii=False, indent=2), encoding="utf-8")
     (data_dir / "kottabolla-used-market.mjs").write_text(
@@ -487,6 +551,7 @@ def build_all(snapshots_dir: Path, dist_dir: Path, usd_to_uzs: int = 12900) -> d
     report = {
         "built_at": datetime.now(timezone.utc).isoformat(),
         "usd_to_uzs": usd_to_uzs,
+        "base_path": bp,
         "listings_total": len(res["listings"]),
         "listings_new": sum(1 for x in res["listings"] if x["condition"] == "new"),
         "listings_used": sum(1 for x in res["listings"] if x["condition"] == "used"),
@@ -497,6 +562,7 @@ def build_all(snapshots_dir: Path, dist_dir: Path, usd_to_uzs: int = 12900) -> d
         "duplicates_removed": res["duplicates_removed"],
     }
     (data_dir / "pipeline-report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    (data_dir / "MORNING_REPORT.md").write_text(_build_morning_report(res, report, sync_info), encoding="utf-8")
     return report
 
 

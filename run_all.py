@@ -8,6 +8,7 @@ Usage:
 """
 import argparse
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -25,6 +26,8 @@ def main():
     p.add_argument("--snapshots-dir", default=str(ROOT_DIR / "snapshots"))
     p.add_argument("--dist-dir", default=str(ROOT_DIR / "dist"))
     p.add_argument("--kottabolla-dir", default=str(ROOT_DIR.parent / "kottabolla-ref"))
+    p.add_argument("--base-path", default="", help="Optional URL prefix (e.g. /uz-car-seo-parser for GitHub Pages)")
+    p.add_argument("--export-out", default="", help="Optional tracked directory to copy summary JSON/MJS/MD outputs")
     p.add_argument("--serve", action="store_true", help="Start HTTP server & REST API after build + verify")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8080)
@@ -38,8 +41,16 @@ def main():
     print(f"    USD/UZS={sync_info['usd_to_uzs']} ({sync_info['rate_source']}) | official_trims={sync_info['official_catalog_trims']} | secondary_files={sync_info['secondary_snapshot_files']}")
 
     print("==> [2/3] Parsing, indexing & building trilingual site + MDX + JSON/MJS feeds...")
-    report = site_builder.build_all(snap_dir, dist_dir, usd_to_uzs=sync_info["usd_to_uzs"])
+    report = site_builder.build_all(snap_dir, dist_dir, usd_to_uzs=sync_info["usd_to_uzs"], base_path=args.base_path, sync_info=sync_info)
     print(json.dumps(report, ensure_ascii=False, indent=2))
+
+    if args.export_out:
+        out_dir = Path(args.export_out)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        for fname in ("used-market-index.json", "kottabolla-used-market.mjs", "pipeline-report.json", "MORNING_REPORT.md"):
+            src = dist_dir / "data" / fname
+            if src.exists():
+                shutil.copy2(src, out_dir / fname)
 
     print("==> [3/3] Running full SEO & broken-link integrity gate...")
     rc = verify_site.verify(dist_dir)

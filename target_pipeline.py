@@ -1528,6 +1528,175 @@ Xarajatlar yoqilg'i turiga ({fa_uz} vs {fb_uz}) va yillik yurish masofasiga bog'
     return pages
 
 
+PRICE_TIERS = [
+    {
+        "slug_part": "200-mln-gacha",
+        "lo": 50_000_000, "hi": 200_000_000,
+        "uz_label": "200 mln so'mgacha", "ru_label": "до 200 млн сум",
+        "uz_focus": "Birinchi mashina, taksi va kundalik tejamkor qatnov segmenti: bu byudjetda asosiy tanlov yangi boshlang'ich komplektatsiyalar va metan/propanli ishonchli ikkilamchi bozor sedanlari o'rtasida kechadi.",
+        "ru_focus": "Сегмент первого автомобиля, такси и ежедневных поездок: здесь главный выбор идёт между базовыми новыми комплектациями и ликвидными б/у седанами на метане или пропане.",
+        "task_slug": "taksi",
+    },
+    {
+        "slug_part": "300-mln-gacha",
+        "lo": 200_000_001, "hi": 300_000_000,
+        "uz_label": "200–300 mln so'm oralig'ida", "ru_label": "от 200 до 300 млн сум",
+        "uz_focus": "O'zbekistondagi eng raqobatbardosh o'rta byudjet: ixcham krossoverlar, turbo sedanlar, shuningdek ilk gibrid va elektromobil takliflari aynan shu narx koridorida to'qnashadi.",
+        "ru_focus": "Самый конкурентный средний сегмент Узбекистана: в этом коридоре сходятся компактные кроссоверы, турбированные седаны, а также доступные гибриды и электромобили.",
+        "task_slug": "shahar",
+    },
+    {
+        "slug_part": "400-mln-gacha",
+        "lo": 300_000_001, "hi": 700_000_000,
+        "uz_label": "300 mln so'mdan yuqori", "ru_label": "от 300 млн сум и выше",
+        "uz_focus": "Oila uchun keng krossoverlar, 7 o'rinli modelllar va uzoq masofali DM-i gibridlar toifasi: bu yerda qulaylik, xavfsizlik tizimlari va trassadagi barqarorlik birinchi o'ringa chiqadi.",
+        "ru_focus": "Класс просторных семейных кроссоверов, бизнес-седанов и дальнобойных подключаемых гибридов: на первый план выходят комфорт салона, динамика на трассе и оснащение безопасности.",
+        "task_slug": "oila",
+    },
+]
+
+
+def build_price_tier_pages(listings, used_index, usd_to_uzs: int):
+    """Generate trilingual budget-tier hub pages backed by real extracted listings."""
+    pages = []
+    for tier in PRICE_TIERS:
+        in_tier = [x for x in listings if tier["lo"] <= x["price_uzs"] <= tier["hi"]]
+        if not in_tier:
+            continue
+        new_rows = sorted([x for x in in_tier if x["condition"] == "new"], key=lambda x: x["price_uzs"])
+        used_rows = sorted([x for x in in_tier if x["condition"] == "used"], key=lambda x: x["price_uzs"])
+        min_p = min(x["price_uzs"] for x in in_tier)
+        max_p = max(x["price_uzs"] for x in in_tier)
+        hi_usd = _fmt_price(int(round(tier["hi"] / usd_to_uzs)))
+        min_str, max_str = _fmt_price(min_p), _fmt_price(max_p)
+
+        # Deduplicate models inside tier for crisp editorial list
+        seen_m = {}
+        for x in sorted(in_tier, key=lambda r: (0 if r["condition"] == "new" else 1, r["price_uzs"])):
+            mk = f"{x['brand']}-{x['model']}"
+            if mk not in seen_m:
+                seen_m[mk] = x
+        top_models = list(seen_m.values())[:8]
+
+        bullets_uz = []
+        bullets_ru = []
+        ld_items = []
+        for x in top_models:
+            name = f"{_display_brand(x['brand'])} {_display_model(x['model'])}"
+            p_s = _fmt_price(x["price_uzs"])
+            cond_uz = "yangi diler" if x["condition"] == "new" else f"b/u ({x['year']}-yil, {_fmt_price(x['mileage_km'])} km)"
+            cond_ru = "новый от дилера" if x["condition"] == "new" else f"с пробегом ({x['year']} г., {_fmt_price(x['mileage_km'])} км)"
+            bullets_uz.append(f"- **{name}** ({_display_trim(x['trim'])}) — {p_s} so'm, {cond_uz}, {FUEL_LABELS[x['fuel_type']][0]}")
+            bullets_ru.append(f"- **{name}** ({_display_trim(x['trim'])}) — {p_s} сум, {cond_ru}, {FUEL_LABELS[x['fuel_type']][1]}")
+            ld_items.append({
+                "@type": "Vehicle",
+                "name": f"{name} {_display_trim(x['trim'])}",
+                "brand": {"@type": "Brand", "name": _display_brand(x["brand"])},
+                "model": _display_model(x["model"]),
+                "offers": {"@type": "Offer", "price": x["price_uzs"], "priceCurrency": "UZS"},
+            })
+
+        base_slug = f"/avto/{tier['slug_part']}/"
+        hreflang = {"uz": base_slug, "kr": f"/kr{base_slug}", "ru": f"/ru{base_slug}"}
+        model_ids = sorted(seen_m.keys())
+        best = top_models[0]
+        best_name = f"{_display_brand(best['brand'])} {_display_model(best['model'])}"
+
+        uz_title = f"{tier['uz_label'].capitalize()} eng yaxshi avtomobillar — O'zbekiston bozori ({len(top_models)} model)"
+        uz_h1 = f"{tier['uz_label'].capitalize()} mashinalar: yangi diler va ikkilamchi bozor ({len(in_tier)} taklif)"
+        uz_desc = f"O'zbekistonda {tier['uz_label']} (≈${hi_usd} gacha) {len(top_models)} ta model: {len(new_rows)} yangi diler va {len(used_rows)} b/u taklif, narxlar {min_str}–{max_str} so'm."
+        uz_body = f"""# {uz_h1}
+
+{tier['uz_focus']} Joriy tekshirilgan ma'lumotlar bazasida ushbu byudjet koridorida jami {len(in_tier)} ta haqiqiy taklif ({len(new_rows)} ta yangi diler komplektatsiyasi va {len(used_rows)} ta tozalangan ikkilamchi bozor e'loni) qayd etilgan. Narxlar {min_str} so'mdan {max_str} so'mgacha joylashgan.
+
+## Ushbu byudjetdagi asosiy modellar
+
+{chr(10).join(bullets_uz)}
+
+## Yangi va minilgan variantlar muvozanati
+
+Ushbu narx toifasida eng hamyonbop kirish nuqtasi — {best_name} ({_fmt_price(best['price_uzs'])} so'm). Yangi avtomobil zavod kafolati va shaffof tarix beradi, ikkilamchi bozorda esa xuddi shu pulga yuqoriroq sinf yoki tayyor metan/propan uskunali variantni topish mumkin.
+
+## Foydali havolalar
+
+- Vazifa bo'yicha saralash: [Byudjet va maqsadga ko'ra mashina tanlash](/vazifa/{tier['task_slug']}/)
+- Modellarni solishtirish: [Raqobatchilarni yonma-yon taqqoslash](/solishtirish/)
+
+## Tez-tez so'raladigan savollar
+
+**{tier['uz_label'].capitalize()} qaysi avtomobillarni olish mumkin?**
+Bazadagi tasdiqlangan {len(top_models)} ta model orasida {best_name} va uning sinfdoshlari {min_str}–{max_str} so'm oralig'ida taklif etilmoqda.
+
+**Bu narx oralig'ida yangi va minilgan mashinalar nisbati qanday?**
+Hozirda {len(new_rows)} ta rasmiy diler komplektatsiyasi hamda {len(used_rows)} ta tekshirilgan ikkilamchi bozor taklifi mavjud.
+"""
+        uz_q1 = f"{tier['uz_label'].capitalize()} nechta avtomobil taklifi mavjud?"
+        uz_a1 = f"Tasdiqlangan {len(in_tier)} ta taklif ({len(top_models)} ta model) {min_str}–{max_str} so'm oralig'ida."
+        uz_q2 = f"{tier['uz_label'].capitalize()} eng arzon variant qaysi?"
+        uz_a2 = f"Eng past kirish narxi {best_name} modelida — {_fmt_price(best['price_uzs'])} so'm."
+
+        ru_title = f"Автомобили {tier['ru_label']} в Узбекистане — {len(top_models)} актуальных моделей"
+        ru_h1 = f"Лучшие авто {tier['ru_label']}: новые дилерские и вторичный рынок ({len(in_tier)} предложений)"
+        ru_desc = f"Подборка {len(top_models)} моделей {tier['ru_label']} в Узбекистане: {len(new_rows)} новых комплектаций и {len(used_rows)} б/у предложений от {min_str} до {max_str} сум."
+        ru_body = f"""# {ru_h1}
+
+{tier['ru_focus']} По очищенной базе рынка Узбекистана в этом бюджете собрано {len(in_tier)} подтверждённых предложений: {len(new_rows)} новых версий у официальных дилеров и {len(used_rows)} проверенных лотов со вторичного рынка. Фактический коридор цен — от {min_str} до {max_str} сум.
+
+## Модели в этом бюджете
+
+{chr(10).join(bullets_ru)}
+
+## Новый автомобиль или вторичка в этом бюджете
+
+Минимальный порог входа в данной категории открывает {best_name} по цене {_fmt_price(best['price_uzs'])} сум. Новый авто даёт дилерскую гарантию и нулевой пробег, тогда как вторичный рынок позволяет в том же бюджете подняться на класс выше или взять машину с уже установленным ГБО.
+
+## Полезные разделы
+
+- Выбор под задачу: [Автомобили под конкретный сценарий](/ru/vazifa/{tier['task_slug']}/)
+- Прямое сравнение: [Сравнение конкурентов по цене и расходам](/ru/solishtirish/)
+
+## Частые вопросы
+
+**Какие автомобили доступны в бюджете {tier['ru_label']}?**
+В подборке представлены {len(top_models)} моделей в диапазоне {min_str}–{max_str} сум, начиная с {best_name}.
+
+**Сколько новых и подержанных предложений входит в эту категорию?**
+Актуальная выборка включает {len(new_rows)} новых дилерских версий и {len(used_rows)} объявлений вторичного рынка.
+"""
+        ru_q1 = f"Сколько предложений доступно в бюджете {tier['ru_label']}?"
+        ru_a1 = f"Доступно {len(in_tier)} проверенных предложений по {len(top_models)} моделям от {min_str} до {max_str} сум."
+        ru_q2 = f"Какая модель имеет минимальную цену в категории {tier['ru_label']}?"
+        ru_a2 = f"Минимальный порог входа у {best_name} — {_fmt_price(best['price_uzs'])} сум."
+
+        variants = [
+            ("uz", uz_title, uz_h1, uz_desc, uz_body, uz_q1, uz_a1, uz_q2, uz_a2),
+            ("kr", uz_lat_to_cyr(uz_title), uz_lat_to_cyr(uz_h1), uz_lat_to_cyr(uz_desc), uz_lat_to_cyr(uz_body), uz_lat_to_cyr(uz_q1), uz_lat_to_cyr(uz_a1), uz_lat_to_cyr(uz_q2), uz_lat_to_cyr(uz_a2)),
+            ("ru", ru_title, ru_h1, ru_desc, ru_body, ru_q1, ru_a1, ru_q2, ru_a2),
+        ]
+        for lang, title, h1, desc, body, q1, a1, q2, a2 in variants:
+            slug = hreflang[lang]
+            jsonld = {
+                "@context": "https://schema.org",
+                "@graph": [
+                    {
+                        "@type": "ItemList",
+                        "name": h1,
+                        "itemListElement": ld_items,
+                    },
+                    {
+                        "@type": "FAQPage",
+                        "mainEntity": [
+                            {"@type": "Question", "name": q1, "acceptedAnswer": {"@type": "Answer", "text": a1}},
+                            {"@type": "Question", "name": q2, "acceptedAnswer": {"@type": "Answer", "text": a2}},
+                        ],
+                    },
+                ],
+            }
+            mdx = _render_mdx(slug, lang, "price_tier", title, h1, desc, hreflang, body, jsonld, {"models": model_ids})
+            pages.append({"slug": slug, "lang": lang, "page_type": "price_tier", "mdx": mdx})
+    return pages
+
+
 def run_pipeline(snapshot_dir: str, usd_to_uzs: int = 12900) -> dict:
     root = Path(snapshot_dir)
     listings = []
@@ -1553,6 +1722,7 @@ def run_pipeline(snapshot_dir: str, usd_to_uzs: int = 12900) -> dict:
     seo_pages = build_trim_pages(listings, used_index, usd_to_uzs)
     seo_pages.extend(build_used_market_pages(listings, used_index, usd_to_uzs))
     seo_pages.extend(build_compare_pages(listings, used_index, usd_to_uzs))
+    seo_pages.extend(build_price_tier_pages(listings, used_index, usd_to_uzs))
     return {
         "listings": listings,
         "used_market_index": used_index,

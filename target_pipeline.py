@@ -1,5 +1,6 @@
 """Uzbekistan New + Secondary Car Market Parser & Programmatic SEO Generator (kottabolla.uz)."""
 import html as html_lib
+from html.parser import HTMLParser
 import json
 import re
 from pathlib import Path
@@ -139,6 +140,263 @@ def detect_credit(text: str) -> bool:
     if any(k in low for k in ("кредит нет", "без кредита", "kredit yo'q")):
         return False
     return any(k in low for k in ("кредит", "рассроч", "kredit", "bo'lib to'lash", "выкуп", "installment"))
+
+
+def detect_verified(text: str) -> bool:
+    low = str(text or "").lower()
+    return any(k in low for k in ("проверен", "tasdiqlangan", "verified", "flag-verified"))
+
+
+def parse_mileage(raw):
+    """Return (mileage_km, is_outlier)."""
+    if raw is None:
+        return 0, False
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+        km = int(round(raw))
+        if 0 <= km <= MAX_MILEAGE_KM:
+            return km, False
+        return None, True
+    s = str(raw).lower()
+    m_k = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:тыс\.?|минг|ming)\s*(?:км|km)", s)
+    if m_k:
+        km = int(round(float(m_k.group(1).replace(",", ".")) * 1000))
+        return (km, False) if 0 <= km <= MAX_MILEAGE_KM else (None, True)
+    m_plain = re.search(r"(\d[\d\s]*\d|\d+)\s*(?:км|km)\b", s)
+    if m_plain:
+        km = int(re.sub(r"\s+", "", m_plain.group(1)))
+        return (km, False) if 0 <= km <= MAX_MILEAGE_KM else (None, True)
+    return 0, False
+
+
+class _Node:
+    __slots__ = ("tag", "attrs", "children", "text_parts")
+
+    def __init__(self, tag, attrs):
+        self.tag = tag
+        self.attrs = attrs
+        self.children = []
+        self.text_parts = []
+
+    def text(self) -> str:
+        parts = list(self.text_parts)
+        for ch in self.children:
+            t = ch.text()
+            if t:
+                parts.append(t)
+        return re.sub(r"\s+", " ", " ".join(parts)).strip()
+
+    def iter_descendants(self):
+        for ch in self.children:
+            yield ch
+            yield from ch.iter_descendants()
+
+
+class _DOMBuilder(HTMLParser):
+    VOID = {"meta", "link", "br", "hr", "img", "input"}
+
+    def __init__(self):
+        super().__init__()
+        self.root = _Node("root", {})
+        self.stack = [self.root]
+
+    def handle_starttag(self, tag, attrs):
+        t = tag.lower()
+        node = _Node(t, {k.lower(): (v or "") for k, v in attrs})
+        self.stack[-1].children.append(node)
+        if t not in self.VOID:
+            self.stack.append(node)
+
+    def handle_endtag(self, tag):
+        t = tag.lower()
+        for i in range(len(self.stack) - 1, 0, -1):
+            if self.stack[i].tag == t:
+                del self.stack[i:]
+                break
+
+    def handle_data(self, data):
+        txt = data.strip()
+        if txt:
+            self.stack[-1].text_parts.append(txt)
+
+
+def _is_ad_container(node: _Node) -> bool:
+    if node.tag not in ("div", "article", "section", "li"):
+        return False
+    attrs = node.attrs
+    if any(k in attrs for k in ("data-ad-id", "data-id", "data-uid", "data-key")):
+        return True
+    testid = attrs.get("data-testid", "").lower()
+    if any(k in testid for k in ("ad", "item", "card", "listing")):
+        return True
+    cls = attrs.get("class", "").lower()
+    if any(k in cls for k in ("card", "elem", "listing", "offer-row")):
+        return True
+    return False
+
+
+def _detect_platform(text: str) -> str:
+    low = text.lower()
+    if "olx.uz" in low or "olx-card" in low or "olx-list" in low:
+        return "olx"
+    if "avtoelon" in low:
+        return "avtoelon"
+    if "uzum_avto" in low or "uzum-avto" in low:
+        return "uzum_avto"
+    return "official_dealer"
+
+
+def parse_secondary_html(path: Path, usd_to_uzs: int):
+    text = path.read_text(encoding="utf-8")
+    source = _detect_platform(text)
+    if source == "official_dealer":
+        return [], 0
+
+    parser = _DOMBuilder()
+    parser.feed(text)
+
+    # Collect leaf-most ad containers
+    containers = []
+    for node in parser.root.iter_descendants():
+        if _is_ad_container(node):
+            if not any(_is_ad_container(desc) for desc in node.iter_descendants()):
+                containers.append(node)
+
+    listings = []
+    outliers = 0
+    for idx, card in enumerate(containers):
+        title_node = None
+        price_node = None
+        city_text = ""
+        meta_parts = []
+        for desc in card.iter_descendants():
+            cls = desc.attrs.get("class", "").lower()
+            if title_node is None and (desc.tag in ("h1", "h2", "h3", "h4", "h5") or "title" in cls or desc.tag == "a"):
+                title_node = desc
+            elif price_node is None and (any(k in cls for k in ("price", "cost", "amount")) or desc.tag == "strong"):
+                price_node = desc
+            else:
+                if "city" in cls or "region" in cls or "loc" in cls:
+                    city_text += " " + desc.text()
+                if not desc.children:
+                    meta_parts.append(desc.text())
+        if title_node is None or price_node is None:
+            continue
+
+        title_txt = title_node.text()
+        price_txt = price_node.text()
+        meta_txt = " ".join(meta_parts)
+        full_no_title = f"{price_txt} {meta_txt}"
+
+        p_uzs, curr, p_out = parse_price(price_txt, usd_to_uzs)
+        if p_out or not p_uzs:
+            outliers += 1
+            continue
+
+        km, km_out = parse_mileage(meta_txt)
+        if km_out:
+            outliers += 1
+            continue
+
+        brand, model, trim = extract_brand_model_trim(title_txt)
+        if not brand:
+            continue
+
+        year = extract_year(f"{title_txt} {meta_txt}", 2023)
+        fuel = detect_fuel(f"{meta_txt} {title_txt}")
+        region = detect_region(city_text or meta_txt, "toshkent")
+        credit = detect_credit(meta_txt)
+        verified = detect_verified(meta_txt)
+        ext_id = card.attrs.get("data-ad-id") or card.attrs.get("data-id") or card.attrs.get("data-uid") or card.attrs.get("data-key") or f"{source}-{idx}"
+
+        listings.append({
+            "listing_id": ext_id,
+            "brand": brand, "model": model, "trim": trim, "year": year,
+            "source": source, "availability": "in_stock", "condition": "used",
+            "price_uzs": p_uzs, "original_currency": curr, "mileage_km": km,
+            "fuel_type": fuel, "region": region,
+            "credit_available": credit, "verified": verified,
+            "source_file": path.name,
+        })
+    return listings, outliers
+
+
+def parse_secondary_json(path: Path, usd_to_uzs: int):
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        return [], 0
+    env_str = json.dumps({k: v for k, v in data.items() if not isinstance(v, (list, dict))}, ensure_ascii=False).lower()
+    source = _detect_platform(env_str)
+    if source == "official_dealer":
+        return [], 0
+    records = _find_json_records(data)
+    listings = []
+    outliers = 0
+    for idx, item in enumerate(records):
+        brand_raw = item.get("brand") or item.get("make") or ""
+        model_raw = item.get("model") or item.get("name") or ""
+        trim_raw = item.get("trim") or item.get("configuration") or item.get("edition") or "base"
+        brand, model, trim = extract_brand_model_trim("", str(brand_raw), str(model_raw), str(trim_raw))
+        if not brand:
+            continue
+
+        raw_p = item.get("price") if item.get("price") is not None else item.get("priceAmount")
+        curr_hint = str(item.get("currency") or item.get("priceCurrency") or "UZS")
+        p_uzs, curr, p_out = parse_price(raw_p, usd_to_uzs, curr_hint)
+        if p_out or not p_uzs:
+            outliers += 1
+            continue
+
+        raw_km = item.get("mileage_km") if "mileage_km" in item else item.get("odometerKm")
+        km, km_out = parse_mileage(raw_km)
+        if km_out:
+            outliers += 1
+            continue
+
+        cond = item.get("condition")
+        if cond not in ("new", "used"):
+            cond = "new" if item.get("isNew") is True else "used"
+        year = int(item.get("year") or item.get("modelYear") or 2024)
+        fuel = detect_fuel(item.get("fuel") or item.get("fuelKind") or "petrol")
+        region = detect_region(str(item.get("city") or item.get("location") or "Toshkent"))
+        credit = bool(item.get("credit_available") if "credit_available" in item else item.get("installmentAvailable", False))
+        verified = bool(item.get("verified_plate") if "verified_plate" in item else item.get("inspectionPassed", False))
+        ext_id = str(item.get("id") or item.get("vehicleId") or f"{source}-{idx}")
+
+        listings.append({
+            "listing_id": ext_id,
+            "brand": brand, "model": model, "trim": trim, "year": year,
+            "source": source, "availability": "in_stock", "condition": cond,
+            "price_uzs": p_uzs, "original_currency": curr, "mileage_km": km,
+            "fuel_type": fuel, "region": region,
+            "credit_available": credit, "verified": verified,
+            "source_file": path.name,
+        })
+    return listings, outliers
+
+
+def deduplicate_listings(listings):
+    """Deduplicate exact/cross-posted listings using canonical vehicle fingerprint."""
+    seen_fp = set()
+    unique = []
+    dups = 0
+    for item in listings:
+        fp = (
+            item["brand"],
+            item["model"],
+            item["condition"],
+            item["year"],
+            item["region"],
+            item["mileage_km"],
+            int(round(item["price_uzs"] / 500_000)),
+            item["fuel_type"],
+            item["trim"] if item["condition"] == "new" else "",
+        )
+        if fp in seen_fp:
+            dups += 1
+            continue
+        seen_fp.add(fp)
+        unique.append(item)
+    return unique, dups
 
 
 def detect_availability(text: str) -> str:
@@ -635,18 +893,23 @@ def run_pipeline(snapshot_dir: str, usd_to_uzs: int = 12900) -> dict:
             continue
         if path.suffix == ".html":
             rows, out = parse_dealer_html(path, usd_to_uzs)
+            if not rows and not out:
+                rows, out = parse_secondary_html(path, usd_to_uzs)
             listings.extend(rows)
             outliers += out
         elif path.suffix == ".json":
             rows, out = parse_dealer_json(path, usd_to_uzs)
+            if not rows and not out:
+                rows, out = parse_secondary_json(path, usd_to_uzs)
             listings.extend(rows)
             outliers += out
 
+    listings, dups = deduplicate_listings(listings)
     seo_pages = build_basic_trim_pages(listings)
     return {
         "listings": listings,
         "used_market_index": {},
         "seo_pages": seo_pages,
         "rejected_outliers": outliers,
-        "duplicates_removed": 0,
+        "duplicates_removed": dups,
     }

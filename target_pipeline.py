@@ -124,9 +124,9 @@ def detect_region(text: str, default: str = "toshkent") -> str:
 
 def detect_fuel(text: str) -> str:
     low = str(text or "").lower()
-    if any(k in low for k in ("метан", "metan", "cng", "агнкс")):
+    if any(k in low for k in ("метан", "metan", "methane", "cng", "агнкс")):
         return "methane"
-    if any(k in low for k in ("пропан", "propan", "lpg")):
+    if any(k in low for k in ("пропан", "propan", "propane", "lpg")):
         return "propane"
     if any(k in low for k in ("гибрид", "hybrid", "phev", "dm-i", "dmi")):
         return "hybrid"
@@ -226,10 +226,10 @@ def _is_ad_container(node: _Node) -> bool:
     if any(k in attrs for k in ("data-ad-id", "data-id", "data-uid", "data-key")):
         return True
     testid = attrs.get("data-testid", "").lower()
-    if any(k in testid for k in ("ad", "item", "card", "listing")):
+    if any(k in testid for k in ("ad-item", "ad-card", "listing-item")):
         return True
     cls = attrs.get("class", "").lower()
-    if any(k in cls for k in ("card", "elem", "listing", "offer-row")):
+    if re.search(r"(?:^|\s)(?:[a-z0-9]+-)?(?:card|elem|offer-row|listing-item)(?:\s|$)", cls):
         return True
     return False
 
@@ -501,8 +501,8 @@ def extract_brand_model_trim(title: str, brand_hint: str = "", model_hint: str =
         for alias, canon in MODEL_ALIASES:
             if canon == model:
                 rem = re.sub(rf"(?<![a-zа-яёўқғҳ0-9]){re.escape(alias)}(?![a-zа-яёўқғҳ0-9])", " ", rem, flags=re.I)
-        # Drop redundant leading "4 позиция" if followed by named trim like GX-Style
-        rem = re.sub(r"\b\d\s*позиц\w*\s+(?=[a-z]{2,})", "", rem, flags=re.I)
+        # Drop redundant leading "4 позиция" only when followed by a named trim (not bare AT/MT)
+        rem = re.sub(r"\b\d\s*позиц\w*\s+(?!(?:at|mt|cvt|dct)\b)(?=[a-z]{2,})", "", rem, flags=re.I)
         trim = normalize_trim(rem)
     return brand, model, trim
 

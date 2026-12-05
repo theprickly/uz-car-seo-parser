@@ -286,7 +286,6 @@ def parse_secondary_html(path: Path, usd_to_uzs: int):
         title_txt = title_node.text()
         price_txt = price_node.text()
         meta_txt = " ".join(meta_parts)
-        full_no_title = f"{price_txt} {meta_txt}"
 
         p_uzs, curr, p_out = parse_price(price_txt, usd_to_uzs)
         if p_out or not p_uzs:
@@ -313,60 +312,6 @@ def parse_secondary_html(path: Path, usd_to_uzs: int):
             "listing_id": ext_id,
             "brand": brand, "model": model, "trim": trim, "year": year,
             "source": source, "availability": "in_stock", "condition": "used",
-            "price_uzs": p_uzs, "original_currency": curr, "mileage_km": km,
-            "fuel_type": fuel, "region": region,
-            "credit_available": credit, "verified": verified,
-            "source_file": path.name,
-        })
-    return listings, outliers
-
-
-def parse_secondary_json(path: Path, usd_to_uzs: int):
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict):
-        return [], 0
-    env_str = json.dumps({k: v for k, v in data.items() if not isinstance(v, (list, dict))}, ensure_ascii=False).lower()
-    source = _detect_platform(env_str)
-    if source == "official_dealer":
-        return [], 0
-    records = _find_json_records(data)
-    listings = []
-    outliers = 0
-    for idx, item in enumerate(records):
-        brand_raw = item.get("brand") or item.get("make") or ""
-        model_raw = item.get("model") or item.get("name") or ""
-        trim_raw = item.get("trim") or item.get("configuration") or item.get("edition") or "base"
-        brand, model, trim = extract_brand_model_trim("", str(brand_raw), str(model_raw), str(trim_raw))
-        if not brand:
-            continue
-
-        raw_p = item.get("price") if item.get("price") is not None else item.get("priceAmount")
-        curr_hint = str(item.get("currency") or item.get("priceCurrency") or "UZS")
-        p_uzs, curr, p_out = parse_price(raw_p, usd_to_uzs, curr_hint)
-        if p_out or not p_uzs:
-            outliers += 1
-            continue
-
-        raw_km = item.get("mileage_km") if "mileage_km" in item else item.get("odometerKm")
-        km, km_out = parse_mileage(raw_km)
-        if km_out:
-            outliers += 1
-            continue
-
-        cond = item.get("condition")
-        if cond not in ("new", "used"):
-            cond = "new" if item.get("isNew") is True else "used"
-        year = int(item.get("year") or item.get("modelYear") or 2024)
-        fuel = detect_fuel(item.get("fuel") or item.get("fuelKind") or "petrol")
-        region = detect_region(str(item.get("city") or item.get("location") or "Toshkent"))
-        credit = bool(item.get("credit_available") if "credit_available" in item else item.get("installmentAvailable", False))
-        verified = bool(item.get("verified_plate") if "verified_plate" in item else item.get("inspectionPassed", False))
-        ext_id = str(item.get("id") or item.get("vehicleId") or f"{source}-{idx}")
-
-        listings.append({
-            "listing_id": ext_id,
-            "brand": brand, "model": model, "trim": trim, "year": year,
-            "source": source, "availability": "in_stock", "condition": cond,
             "price_uzs": p_uzs, "original_currency": curr, "mileage_km": km,
             "fuel_type": fuel, "region": region,
             "credit_available": credit, "verified": verified,
@@ -606,83 +551,87 @@ def parse_dealer_html(path: Path, usd_to_uzs: int):
     if listings:
         return listings, outliers
 
-    # 2. Data-attribute rows (<div ... data-brand="..." data-price="...">)
-    for m in re.finditer(r"<(?:div|tr|article|li)\b([^>]*data-brand=[^>]*)>", text, re.I):
-        attrs = dict(re.findall(r'data-([a-z0-9_-]+)=["\']([^"\']*)["\']', m.group(1), re.I))
-        brand, model, trim = extract_brand_model_trim("", attrs.get("brand", ""), attrs.get("model", ""), attrs.get("trim", ""))
-        if not brand:
-            continue
-        p_uzs, curr, is_out = parse_price(attrs.get("price"), usd_to_uzs, attrs.get("currency", "UZS"))
-        if is_out or not p_uzs:
-            outliers += 1
-            continue
-        listings.append({
-            "listing_id": f"dealer-{brand}-{model}-{trim}-{extract_year(attrs.get('year'))}",
-            "brand": brand, "model": model, "trim": trim,
-            "year": extract_year(attrs.get("year"), 2026),
-            "source": "official_dealer", "availability": detect_availability(attrs.get("stock", "in_stock")),
-            "condition": "new", "price_uzs": p_uzs, "original_currency": curr, "mileage_km": 0,
-            "fuel_type": detect_fuel(attrs.get("fuel", "petrol")),
-            "region": detect_region(attrs.get("city", attrs.get("region", "")), page_region),
-            "credit_available": attrs.get("credit", "").lower() in ("true", "1", "yes"),
-            "verified": True, "source_file": path.name,
-        })
+    # 2. DOM-based extraction: data-attribute rows, price tables, or dealer cards
+    dom = _DOMBuilder()
+    dom.feed(text)
+
+    for node in dom.root.iter_descendants():
+        a = node.attrs
+        if "data-brand" in a and "data-price" in a:
+            brand, model, trim = extract_brand_model_trim("", a.get("brand", a.get("data-brand", "")), a.get("data-model", ""), a.get("data-trim", ""))
+            if not brand:
+                continue
+            p_uzs, curr, is_out = parse_price(a.get("data-price"), usd_to_uzs, a.get("data-currency", "UZS"))
+            if is_out or not p_uzs:
+                outliers += 1
+                continue
+            listings.append({
+                "listing_id": f"dealer-{brand}-{model}-{trim}-{extract_year(a.get('data-year'))}",
+                "brand": brand, "model": model, "trim": trim,
+                "year": extract_year(a.get("data-year"), 2026),
+                "source": "official_dealer", "availability": detect_availability(a.get("data-stock", "in_stock")),
+                "condition": "new", "price_uzs": p_uzs, "original_currency": curr, "mileage_km": 0,
+                "fuel_type": detect_fuel(a.get("data-fuel", "petrol")),
+                "region": detect_region(a.get("data-city", a.get("data-region", "")), page_region),
+                "credit_available": a.get("data-credit", "").lower() in ("true", "1", "yes"),
+                "verified": True, "source_file": path.name,
+            })
     if listings:
         return listings, outliers
 
     # 3. HTML price tables (<tr> with <td> cells)
-    for row_html in re.findall(r"<tr\b[^>]*>(.*?)</tr>", text, re.S | re.I):
-        cells = [strip_tags(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", row_html, re.S | re.I)]
+    for node in dom.root.iter_descendants():
+        if node.tag != "tr":
+            continue
+        cells = [ch.text() for ch in node.children if ch.tag == "td"]
         if len(cells) < 5:
             continue
         brand, model, trim = extract_brand_model_trim(cells[0], trim_hint=cells[1])
         if not brand:
             continue
         year = extract_year(cells[2], 2026)
-        fuel = detect_fuel(cells[3])
-        avail = detect_availability(cells[4])
         p_uzs, curr, is_out = parse_price(cells[5], usd_to_uzs)
         if is_out or not p_uzs:
             outliers += 1
             continue
-        credit = detect_credit(cells[6]) if len(cells) > 6 else False
         listings.append({
             "listing_id": f"dealer-{brand}-{model}-{trim}-{year}",
             "brand": brand, "model": model, "trim": trim, "year": year,
-            "source": "official_dealer", "availability": avail, "condition": "new",
+            "source": "official_dealer", "availability": detect_availability(cells[4]), "condition": "new",
             "price_uzs": p_uzs, "original_currency": curr, "mileage_km": 0,
-            "fuel_type": fuel, "region": page_region,
-            "credit_available": credit, "verified": True, "source_file": path.name,
+            "fuel_type": detect_fuel(cells[3]), "region": page_region,
+            "credit_available": detect_credit(cells[6]) if len(cells) > 6 else False,
+            "verified": True, "source_file": path.name,
         })
     if listings:
         return listings, outliers
 
-    # 4. Generic dealer cards (<div class="...card..."> or <article ...>)
-    card_blocks = re.findall(r'<(?:article|div)\b([^>]*class=["\'][^"\']*(?:card|spec)[^"\']*["\'][^>]*)>(.*?)</(?:article|div)>', text, re.S | re.I)
-    for attrs_str, inner in card_blocks:
-        h_m = re.search(r"<h[1-4][^>]*>(.*?)</h[1-4]>", inner, re.S | re.I)
-        if not h_m:
+    # 4. Generic DOM dealer cards (<article> / <div class="...card..."> with nested children)
+    cards = [
+        n for n in dom.root.iter_descendants()
+        if _is_ad_container(n) and not any(_is_ad_container(d) for d in n.iter_descendants())
+    ]
+    for card in cards:
+        h_node = next((d for d in card.iter_descendants() if d.tag in ("h1", "h2", "h3", "h4") or "title" in d.attrs.get("class", "").lower()), None)
+        p_node = next((d for d in card.iter_descendants() if any(k in d.attrs.get("class", "").lower() for k in ("price", "cost", "amount"))), None)
+        if not h_node or not p_node:
             continue
-        title_txt = strip_tags(h_m.group(1))
-        parts = re.split(r"\s+[—–-]\s+", title_txt, maxsplit=1)
+        parts = re.split(r"\s+[—–-]\s+", h_node.text(), maxsplit=1)
         brand, model, trim = extract_brand_model_trim(parts[0], trim_hint=parts[1] if len(parts) > 1 else "")
         if not brand:
             continue
-        p_m = re.search(r'class=["\'][^"\']*(?:price|cost|amount)[^"\']*["\'][^>]*>(.*?)</', inner, re.S | re.I)
-        p_txt = strip_tags(p_m.group(1)) if p_m else ""
-        p_uzs, curr, is_out = parse_price(p_txt, usd_to_uzs)
+        p_uzs, curr, is_out = parse_price(p_node.text(), usd_to_uzs)
         if is_out or not p_uzs:
             outliers += 1
             continue
-        plain = strip_tags(inner)
-        city_m = re.search(r'data-(?:city|region)=["\']([^"\']+)', attrs_str, re.I)
-        reg = detect_region(city_m.group(1) if city_m else plain, page_region)
+        plain = card.text()
+        reg_hint = card.attrs.get("data-city") or card.attrs.get("data-region") or plain
         listings.append({
             "listing_id": f"dealer-{brand}-{model}-{trim}-{extract_year(plain)}",
             "brand": brand, "model": model, "trim": trim, "year": extract_year(plain, 2026),
             "source": "official_dealer", "availability": detect_availability(plain), "condition": "new",
             "price_uzs": p_uzs, "original_currency": curr, "mileage_km": 0,
-            "fuel_type": detect_fuel(plain), "region": reg,
+            "fuel_type": detect_fuel(plain), "region": detect_region(reg_hint, page_region),
             "credit_available": detect_credit(plain), "verified": True, "source_file": path.name,
         })
     return listings, outliers
@@ -704,44 +653,60 @@ def _find_json_records(data):
     return []
 
 
-def parse_dealer_json(path: Path, usd_to_uzs: int):
+def parse_json_snapshot(path: Path, usd_to_uzs: int):
+    """Schema-agnostic JSON parser for both official dealers and secondary platforms (Uzum Avto, etc.)."""
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         return [], 0
     env_str = json.dumps({k: v for k, v in data.items() if not isinstance(v, (list, dict))}, ensure_ascii=False).lower()
-    if "uzum" in env_str or "olx" in env_str or "avtoelon" in env_str:
-        return [], 0
+    source = _detect_platform(env_str)
     records = _find_json_records(data)
     if not records:
         return [], 0
     top_city = data.get("city") or (data.get("catalog", {}).get("region") if isinstance(data.get("catalog"), dict) else "") or "Toshkent"
     top_curr = str(data.get("currency", "UZS"))
+    is_dealer = (source == "official_dealer")
+
     listings = []
     outliers = 0
-    for item in records:
+    for idx, item in enumerate(records):
         brand_raw = item.get("brand") or item.get("make") or ""
         model_raw = item.get("model") or item.get("name") or ""
         trim_raw = item.get("trim") or item.get("edition") or item.get("configuration") or "base"
         brand, model, trim = extract_brand_model_trim("", str(brand_raw), str(model_raw), str(trim_raw))
         if not brand:
             continue
-        raw_p = item.get("price") if item.get("price") is not None else item.get("priceUzs")
-        curr_hint = str(item.get("currency") or ("UZS" if "priceUzs" in item else top_curr))
-        p_uzs, curr, is_out = parse_price(raw_p, usd_to_uzs, curr_hint)
-        if is_out or not p_uzs:
+        raw_p = next((item[k] for k in ("price", "priceUzs", "priceAmount") if item.get(k) is not None), None)
+        curr_hint = str(item.get("currency") or item.get("priceCurrency") or ("UZS" if "priceUzs" in item else top_curr))
+        p_uzs, curr, p_out = parse_price(raw_p, usd_to_uzs, curr_hint)
+        if p_out or not p_uzs:
             outliers += 1
             continue
+        raw_km = item.get("mileage_km") if "mileage_km" in item else item.get("odometerKm", 0)
+        km, km_out = parse_mileage(raw_km)
+        if km_out:
+            outliers += 1
+            continue
+
+        cond = item.get("condition")
+        if cond not in ("new", "used"):
+            if "isNew" in item:
+                cond = "new" if item["isNew"] else "used"
+            else:
+                cond = "new" if is_dealer else "used"
         in_stock = item.get("in_stock") if "in_stock" in item else item.get("available", True)
-        credit = bool(item.get("credit") if "credit" in item else item.get("installment", False))
-        year = int(item.get("year") or item.get("modelYear") or 2026)
-        fuel = detect_fuel(item.get("fuel") or item.get("powertrain") or "petrol")
+        credit = bool(next((item[k] for k in ("credit_available", "installmentAvailable", "credit", "installment") if k in item), False))
+        verified = True if is_dealer else bool(item.get("verified_plate") if "verified_plate" in item else item.get("inspectionPassed", False))
+        year = int(item.get("year") or item.get("modelYear") or (2026 if cond == "new" else 2024))
+        fuel = detect_fuel(item.get("fuel") or item.get("fuelKind") or item.get("powertrain") or "petrol")
+        region = detect_region(str(item.get("city") or item.get("location") or top_city))
+        ext_id = str(item.get("id") or item.get("vehicleId") or f"{source}-{brand}-{model}-{trim}-{year}-{idx}")
         listings.append({
-            "listing_id": f"dealer-{brand}-{model}-{trim}-{year}",
-            "brand": brand, "model": model, "trim": trim, "year": year,
-            "source": "official_dealer", "availability": "in_stock" if in_stock else "preorder",
-            "condition": "new", "price_uzs": p_uzs, "original_currency": curr, "mileage_km": 0,
-            "fuel_type": fuel, "region": detect_region(str(item.get("city") or top_city)),
-            "credit_available": credit, "verified": True, "source_file": path.name,
+            "listing_id": ext_id, "brand": brand, "model": model, "trim": trim, "year": year,
+            "source": source, "availability": "in_stock" if in_stock else "preorder",
+            "condition": cond, "price_uzs": p_uzs, "original_currency": curr, "mileage_km": km,
+            "fuel_type": fuel, "region": region, "credit_available": credit, "verified": verified,
+            "source_file": path.name,
         })
     return listings, outliers
 
@@ -1905,9 +1870,7 @@ def run_pipeline(snapshot_dir: str, usd_to_uzs: int = 12900) -> dict:
             listings.extend(rows)
             outliers += out
         elif path.suffix == ".json":
-            rows, out = parse_dealer_json(path, usd_to_uzs)
-            if not rows and not out:
-                rows, out = parse_secondary_json(path, usd_to_uzs)
+            rows, out = parse_json_snapshot(path, usd_to_uzs)
             listings.extend(rows)
             outliers += out
 

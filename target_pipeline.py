@@ -493,10 +493,6 @@ def extract_brand_model_trim(title: str, brand_hint: str = "", model_hint: str =
     return brand, model, trim
 
 
-def strip_tags(s: str) -> str:
-    return re.sub(r"\s+", " ", html_lib.unescape(re.sub(r"<[^>]+>", " ", s or ""))).strip()
-
-
 def extract_year(text: str, default: int = 2026) -> int:
     m = re.search(r"\b(20[12]\d)\b", str(text or ""))
     return int(m.group(1)) if m else default
@@ -880,6 +876,31 @@ def _render_mdx(slug, lang, page_type, title, h1, desc, hreflang, body, jsonld, 
     return "\n".join(lines)
 
 
+def _emit_trilingual_pages(pages, base_slug, page_type, uz_tuple, ru_tuple, primary_ld_fn, extra_fm):
+    """Emit complete uz/kr/ru hreflang sibling pages with primary JSON-LD + FAQPage."""
+    hreflang = {"uz": base_slug, "kr": f"/kr{base_slug}", "ru": f"/ru{base_slug}"}
+    kr_tuple = tuple(uz_lat_to_cyr(s) for s in uz_tuple)
+    for lang, (title, h1, desc, body, q1, a1, q2, a2) in (("uz", uz_tuple), ("kr", kr_tuple), ("ru", ru_tuple)):
+        slug = hreflang[lang]
+        jsonld = {
+            "@context": "https://schema.org",
+            "@graph": [
+                primary_ld_fn(h1),
+                {
+                    "@type": "FAQPage",
+                    "mainEntity": [
+                        {"@type": "Question", "name": q1, "acceptedAnswer": {"@type": "Answer", "text": a1}},
+                        {"@type": "Question", "name": q2, "acceptedAnswer": {"@type": "Answer", "text": a2}},
+                    ],
+                },
+            ],
+        }
+        pages.append({
+            "slug": slug, "lang": lang, "page_type": page_type,
+            "mdx": _render_mdx(slug, lang, page_type, title, h1, desc, hreflang, body, jsonld, extra_fm),
+        })
+
+
 FUEL_LABELS = {
     "petrol": ("benzin", "бензиновый двигатель", "AI-92/95 yoqilg'isi hamma viloyatlarda mavjud, metan o'rnatish masalasi esa motor konstruksiyasiga bog'liq."),
     "methane": ("metan (gaz-benzin)", "газ-бензин (метан)", "AGTKSh tarmog'i butun O'zbekiston bo'ylab keng bo'lgani uchun har 100 km yo'l xarajati keskin kamayadi."),
@@ -923,7 +944,6 @@ def build_trim_pages(listings, used_index, usd_to_uzs: int):
         seen.add(key)
         model_id = f"{item['brand']}-{item['model']}"
         base_slug = f"/avto/{model_id}-{item['trim']}/"
-        hreflang = {"uz": base_slug, "kr": f"/kr{base_slug}", "ru": f"/ru{base_slug}"}
 
         b_disp = _display_brand(item["brand"])
         m_disp = _display_model(item["model"])
@@ -1016,13 +1036,6 @@ Ushbu modifikatsiya {f_uz} tizimi bilan jihozlangan. {f_note_uz} Yozgi jazirama,
         uz_q2 = f"{b_disp} {m_disp} {t_disp} qaysi yoqilg'ida yuradi va mavjudmi?"
         uz_a2 = f"Yoqilg'i turi — {f_uz}, holati — {stock_uz}."
 
-        kr_title = uz_lat_to_cyr(uz_title)
-        kr_h1 = uz_lat_to_cyr(uz_h1)
-        kr_desc = uz_lat_to_cyr(uz_desc)
-        kr_body = uz_lat_to_cyr(uz_body)
-        kr_q1, kr_a1 = uz_lat_to_cyr(uz_q1), uz_lat_to_cyr(uz_a1)
-        kr_q2, kr_a2 = uz_lat_to_cyr(uz_q2), uz_lat_to_cyr(uz_a2)
-
         ru_title = f"{b_disp} {m_disp} {t_disp} {item['year']} — цена ({_fmt_mln(p_uzs)} млн сум) в Узбекистане"
         ru_h1 = f"{b_disp} {m_disp} {t_disp} ({item['year']}): официальная цена и разбор для Узбекистана"
         ru_desc = f"Официальная цена {b_disp} {m_disp} {t_disp} {item['year']} в Узбекистане — {p_str} сум (≈${p_usd}). {f_ru.capitalize()}, {stock_ru}, ликвидность и альтернативы."
@@ -1058,42 +1071,18 @@ Ushbu modifikatsiya {f_uz} tizimi bilan jihozlangan. {f_note_uz} Yozgi jazirama,
         ru_a2 = f"Тип силовой установки — {f_ru}, статус у дилера — {stock_ru}."
 
         avail_url = "https://schema.org/InStock" if item["availability"] == "in_stock" else "https://schema.org/PreOrder"
-        variants = [
-            ("uz", uz_title, uz_h1, uz_desc, uz_body, uz_q1, uz_a1, uz_q2, uz_a2),
-            ("kr", kr_title, kr_h1, kr_desc, kr_body, kr_q1, kr_a1, kr_q2, kr_a2),
-            ("ru", ru_title, ru_h1, ru_desc, ru_body, ru_q1, ru_a1, ru_q2, ru_a2),
-        ]
-        for lang, title, h1, desc, body, q1, a1, q2, a2 in variants:
-            slug = hreflang[lang]
-            jsonld = {
-                "@context": "https://schema.org",
-                "@graph": [
-                    {
-                        "@type": "Vehicle",
-                        "name": f"{b_disp} {m_disp} {t_disp}",
-                        "brand": {"@type": "Brand", "name": b_disp},
-                        "model": m_disp,
-                        "vehicleConfiguration": t_disp,
-                        "modelDate": str(item["year"]),
-                        "fuelType": item["fuel_type"],
-                        "offers": {
-                            "@type": "Offer",
-                            "price": p_uzs,
-                            "priceCurrency": "UZS",
-                            "availability": avail_url,
-                        },
-                    },
-                    {
-                        "@type": "FAQPage",
-                        "mainEntity": [
-                            {"@type": "Question", "name": q1, "acceptedAnswer": {"@type": "Answer", "text": a1}},
-                            {"@type": "Question", "name": q2, "acceptedAnswer": {"@type": "Answer", "text": a2}},
-                        ],
-                    },
-                ],
-            }
-            mdx = _render_mdx(slug, lang, "trim", title, h1, desc, hreflang, body, jsonld, {"model": model_id})
-            pages.append({"slug": slug, "lang": lang, "page_type": "trim", "mdx": mdx})
+        veh_ld = {
+            "@type": "Vehicle", "name": f"{b_disp} {m_disp} {t_disp}",
+            "brand": {"@type": "Brand", "name": b_disp}, "model": m_disp,
+            "vehicleConfiguration": t_disp, "modelDate": str(item["year"]), "fuelType": item["fuel_type"],
+            "offers": {"@type": "Offer", "price": p_uzs, "priceCurrency": "UZS", "availability": avail_url},
+        }
+        _emit_trilingual_pages(
+            pages, base_slug, "trim",
+            (uz_title, uz_h1, uz_desc, uz_body, uz_q1, uz_a1, uz_q2, uz_a2),
+            (ru_title, ru_h1, ru_desc, ru_body, ru_q1, ru_a1, ru_q2, ru_a2),
+            lambda _h1, _ld=veh_ld: _ld, {"model": model_id},
+        )
     return pages
 
 
@@ -1110,7 +1099,6 @@ def build_used_market_pages(listings, used_index, usd_to_uzs: int):
         if not rows:
             continue
         base_slug = f"/bozor/{model_id}/"
-        hreflang = {"uz": base_slug, "kr": f"/kr{base_slug}", "ru": f"/ru{base_slug}"}
         b_disp = _display_brand(stat["brand"])
         m_disp = _display_model(stat["model"])
         med = stat["median_price_uzs"]
@@ -1232,43 +1220,19 @@ Bozordagi faol takliflarning o'rtacha yurgan masofasi {km_str} km ({yr_span}-yil
         ru_q2 = f"Какой средний пробег у подержанного {b_disp} {m_disp}?"
         ru_a2 = f"Средний пробег составляет {km_str} км при ценовом коридоре {lo_str}–{hi_str} сум."
 
-        variants = [
-            ("uz", uz_title, uz_h1, uz_desc, uz_body, uz_q1, uz_a1, uz_q2, uz_a2),
-            ("kr", uz_lat_to_cyr(uz_title), uz_lat_to_cyr(uz_h1), uz_lat_to_cyr(uz_desc), uz_lat_to_cyr(uz_body), uz_lat_to_cyr(uz_q1), uz_lat_to_cyr(uz_a1), uz_lat_to_cyr(uz_q2), uz_lat_to_cyr(uz_a2)),
-            ("ru", ru_title, ru_h1, ru_desc, ru_body, ru_q1, ru_a1, ru_q2, ru_a2),
-        ]
-        for lang, title, h1, desc, body, q1, a1, q2, a2 in variants:
-            slug = hreflang[lang]
-            jsonld = {
-                "@context": "https://schema.org",
-                "@graph": [
-                    {
-                        "@type": "Vehicle",
-                        "name": f"{b_disp} {m_disp} ({yr_span})",
-                        "brand": {"@type": "Brand", "name": b_disp},
-                        "model": m_disp,
-                        "itemCondition": "https://schema.org/UsedCondition",
-                        "mileageFromOdometer": {"@type": "QuantitativeValue", "value": avg_km, "unitCode": "KMT"},
-                        "offers": {
-                            "@type": "AggregateOffer",
-                            "lowPrice": lo,
-                            "highPrice": hi,
-                            "offerCount": n_samp,
-                            "priceCurrency": "UZS",
-                        },
-                    },
-                    {
-                        "@type": "FAQPage",
-                        "mainEntity": [
-                            {"@type": "Question", "name": q1, "acceptedAnswer": {"@type": "Answer", "text": a1}},
-                            {"@type": "Question", "name": q2, "acceptedAnswer": {"@type": "Answer", "text": a2}},
-                        ],
-                    },
-                ],
-            }
-            extra_fm = {"model": model_id, "sampleSize": n_samp, "medianPriceUzs": med}
-            mdx = _render_mdx(slug, lang, "used_market", title, h1, desc, hreflang, body, jsonld, extra_fm)
-            pages.append({"slug": slug, "lang": lang, "page_type": "used_market", "mdx": mdx})
+        veh_ld = {
+            "@type": "Vehicle", "name": f"{b_disp} {m_disp} ({yr_span})",
+            "brand": {"@type": "Brand", "name": b_disp}, "model": m_disp,
+            "itemCondition": "https://schema.org/UsedCondition",
+            "mileageFromOdometer": {"@type": "QuantitativeValue", "value": avg_km, "unitCode": "KMT"},
+            "offers": {"@type": "AggregateOffer", "lowPrice": lo, "highPrice": hi, "offerCount": n_samp, "priceCurrency": "UZS"},
+        }
+        _emit_trilingual_pages(
+            pages, base_slug, "used_market",
+            (uz_title, uz_h1, uz_desc, uz_body, uz_q1, uz_a1, uz_q2, uz_a2),
+            (ru_title, ru_h1, ru_desc, ru_body, ru_q1, ru_a1, ru_q2, ru_a2),
+            lambda _h1, _ld=veh_ld: _ld, {"model": model_id, "sampleSize": n_samp, "medianPriceUzs": med},
+        )
     return pages
 
 
@@ -1325,7 +1289,6 @@ def build_compare_pages(listings, used_index, usd_to_uzs: int):
         a_name = f"{_display_brand(a['brand'])} {_display_model(a['model'])}"
         b_name = f"{_display_brand(b['brand'])} {_display_model(b['model'])}"
         base_slug = f"/solishtirish/{a['id']}-vs-{b['id']}/"
-        hreflang = {"uz": base_slug, "kr": f"/kr{base_slug}", "ru": f"/ru{base_slug}"}
 
         pa, pb = a["min_price"], b["min_price"]
         cheaper, pricier = (a, b) if pa <= pb else (b, a)
@@ -1451,45 +1414,17 @@ Xarajatlar yoqilg'i turiga ({fa_uz} vs {fb_uz}) va yillik yurish masofasiga bog'
         ru_q2 = f"Какие типы топлива доступны у {a_name} и {b_name}?"
         ru_a2 = f"Для {a_name} это {fa_ru}, для {b_name} — {fb_ru}."
 
-        variants = [
-            ("uz", uz_title, uz_h1, uz_desc, uz_body, uz_q1, uz_a1, uz_q2, uz_a2),
-            ("kr", uz_lat_to_cyr(uz_title), uz_lat_to_cyr(uz_h1), uz_lat_to_cyr(uz_desc), uz_lat_to_cyr(uz_body), uz_lat_to_cyr(uz_q1), uz_lat_to_cyr(uz_a1), uz_lat_to_cyr(uz_q2), uz_lat_to_cyr(uz_a2)),
-            ("ru", ru_title, ru_h1, ru_desc, ru_body, ru_q1, ru_a1, ru_q2, ru_a2),
+        ld_pair = [
+            {"@type": "Vehicle", "name": a_name, "brand": {"@type": "Brand", "name": _display_brand(a["brand"])}, "model": _display_model(a["model"]), "offers": {"@type": "Offer", "price": pa, "priceCurrency": "UZS"}},
+            {"@type": "Vehicle", "name": b_name, "brand": {"@type": "Brand", "name": _display_brand(b["brand"])}, "model": _display_model(b["model"]), "offers": {"@type": "Offer", "price": pb, "priceCurrency": "UZS"}},
         ]
-        for lang, title, h1, desc, body, q1, a1, q2, a2 in variants:
-            slug = hreflang[lang]
-            jsonld = {
-                "@context": "https://schema.org",
-                "@graph": [
-                    {
-                        "@type": "ItemList",
-                        "name": h1,
-                        "itemListElement": [
-                            {
-                                "@type": "Vehicle", "name": a_name,
-                                "brand": {"@type": "Brand", "name": _display_brand(a["brand"])},
-                                "model": _display_model(a["model"]),
-                                "offers": {"@type": "Offer", "price": pa, "priceCurrency": "UZS"},
-                            },
-                            {
-                                "@type": "Vehicle", "name": b_name,
-                                "brand": {"@type": "Brand", "name": _display_brand(b["brand"])},
-                                "model": _display_model(b["model"]),
-                                "offers": {"@type": "Offer", "price": pb, "priceCurrency": "UZS"},
-                            },
-                        ],
-                    },
-                    {
-                        "@type": "FAQPage",
-                        "mainEntity": [
-                            {"@type": "Question", "name": q1, "acceptedAnswer": {"@type": "Answer", "text": a1}},
-                            {"@type": "Question", "name": q2, "acceptedAnswer": {"@type": "Answer", "text": a2}},
-                        ],
-                    },
-                ],
-            }
-            mdx = _render_mdx(slug, lang, "compare", title, h1, desc, hreflang, body, jsonld, {"models": [a["id"], b["id"]]})
-            pages.append({"slug": slug, "lang": lang, "page_type": "compare", "mdx": mdx})
+        _emit_trilingual_pages(
+            pages, base_slug, "compare",
+            (uz_title, uz_h1, uz_desc, uz_body, uz_q1, uz_a1, uz_q2, uz_a2),
+            (ru_title, ru_h1, ru_desc, ru_body, ru_q1, ru_a1, ru_q2, ru_a2),
+            lambda h1, _items=ld_pair: {"@type": "ItemList", "name": h1, "itemListElement": _items},
+            {"models": [a["id"], b["id"]]},
+        )
     return pages
 
 
@@ -1562,7 +1497,6 @@ def build_price_tier_pages(listings, used_index, usd_to_uzs: int):
             })
 
         base_slug = f"/avto/{tier['slug_part']}/"
-        hreflang = {"uz": base_slug, "kr": f"/kr{base_slug}", "ru": f"/ru{base_slug}"}
         model_ids = sorted(seen_m.keys())
         best = top_models[0]
         best_name = f"{_display_brand(best['brand'])} {_display_model(best['model'])}"
@@ -1633,32 +1567,13 @@ Hozirda {len(new_rows)} ta rasmiy diler komplektatsiyasi hamda {len(used_rows)} 
         ru_q2 = f"Какая модель имеет минимальную цену в категории {tier['ru_label']}?"
         ru_a2 = f"Минимальный порог входа у {best_name} — {_fmt_price(best['price_uzs'])} сум."
 
-        variants = [
-            ("uz", uz_title, uz_h1, uz_desc, uz_body, uz_q1, uz_a1, uz_q2, uz_a2),
-            ("kr", uz_lat_to_cyr(uz_title), uz_lat_to_cyr(uz_h1), uz_lat_to_cyr(uz_desc), uz_lat_to_cyr(uz_body), uz_lat_to_cyr(uz_q1), uz_lat_to_cyr(uz_a1), uz_lat_to_cyr(uz_q2), uz_lat_to_cyr(uz_a2)),
-            ("ru", ru_title, ru_h1, ru_desc, ru_body, ru_q1, ru_a1, ru_q2, ru_a2),
-        ]
-        for lang, title, h1, desc, body, q1, a1, q2, a2 in variants:
-            slug = hreflang[lang]
-            jsonld = {
-                "@context": "https://schema.org",
-                "@graph": [
-                    {
-                        "@type": "ItemList",
-                        "name": h1,
-                        "itemListElement": ld_items,
-                    },
-                    {
-                        "@type": "FAQPage",
-                        "mainEntity": [
-                            {"@type": "Question", "name": q1, "acceptedAnswer": {"@type": "Answer", "text": a1}},
-                            {"@type": "Question", "name": q2, "acceptedAnswer": {"@type": "Answer", "text": a2}},
-                        ],
-                    },
-                ],
-            }
-            mdx = _render_mdx(slug, lang, "price_tier", title, h1, desc, hreflang, body, jsonld, {"models": model_ids})
-            pages.append({"slug": slug, "lang": lang, "page_type": "price_tier", "mdx": mdx})
+        _emit_trilingual_pages(
+            pages, base_slug, "price_tier",
+            (uz_title, uz_h1, uz_desc, uz_body, uz_q1, uz_a1, uz_q2, uz_a2),
+            (ru_title, ru_h1, ru_desc, ru_body, ru_q1, ru_a1, ru_q2, ru_a2),
+            lambda h1, _items=ld_items: {"@type": "ItemList", "name": h1, "itemListElement": _items},
+            {"models": model_ids},
+        )
     return pages
 
 
@@ -1758,7 +1673,6 @@ def build_region_pages(listings, used_index, usd_to_uzs: int):
             })
 
         base_slug = f"/hudud/{reg_id}/"
-        hreflang = {"uz": base_slug, "kr": f"/kr{base_slug}", "ru": f"/ru{base_slug}"}
         model_ids = sorted(seen_m.keys())
 
         uz_title = f"{reg_uz} avtobozori — yangi va b/u mashina narxlari ({len(rows)} taklif)"
@@ -1827,32 +1741,13 @@ Ha, {len(rows)} ta taklif ichida {credit_cnt} tasida kredit yoki rassrochka imko
         ru_q2 = f"Какие типы топлива представлены на рынке ({reg_ru})?"
         ru_a2 = f"Распределение по топливу: {fuel_ru}."
 
-        variants = [
-            ("uz", uz_title, uz_h1, uz_desc, uz_body, uz_q1, uz_a1, uz_q2, uz_a2),
-            ("kr", uz_lat_to_cyr(uz_title), uz_lat_to_cyr(uz_h1), uz_lat_to_cyr(uz_desc), uz_lat_to_cyr(uz_body), uz_lat_to_cyr(uz_q1), uz_lat_to_cyr(uz_a1), uz_lat_to_cyr(uz_q2), uz_lat_to_cyr(uz_a2)),
-            ("ru", ru_title, ru_h1, ru_desc, ru_body, ru_q1, ru_a1, ru_q2, ru_a2),
-        ]
-        for lang, title, h1, desc, body, q1, a1, q2, a2 in variants:
-            slug = hreflang[lang]
-            jsonld = {
-                "@context": "https://schema.org",
-                "@graph": [
-                    {
-                        "@type": "ItemList",
-                        "name": h1,
-                        "itemListElement": ld_items,
-                    },
-                    {
-                        "@type": "FAQPage",
-                        "mainEntity": [
-                            {"@type": "Question", "name": q1, "acceptedAnswer": {"@type": "Answer", "text": a1}},
-                            {"@type": "Question", "name": q2, "acceptedAnswer": {"@type": "Answer", "text": a2}},
-                        ],
-                    },
-                ],
-            }
-            mdx = _render_mdx(slug, lang, "region", title, h1, desc, hreflang, body, jsonld, {"models": model_ids})
-            pages.append({"slug": slug, "lang": lang, "page_type": "region", "mdx": mdx})
+        _emit_trilingual_pages(
+            pages, base_slug, "region",
+            (uz_title, uz_h1, uz_desc, uz_body, uz_q1, uz_a1, uz_q2, uz_a2),
+            (ru_title, ru_h1, ru_desc, ru_body, ru_q1, ru_a1, ru_q2, ru_a2),
+            lambda h1, _items=ld_items: {"@type": "ItemList", "name": h1, "itemListElement": _items},
+            {"models": model_ids},
+        )
     return pages
 
 

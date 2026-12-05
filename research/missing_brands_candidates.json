@@ -1,0 +1,104 @@
+{
+  "meta": {
+    "dataset": "kottabolla_missing_brands_candidates_2026",
+    "updated_at": "2026-12-05",
+    "current_kottabolla_sqlite_audit": {
+      "total_brands": 44,
+      "priced_brands": 13,
+      "priced_brand_list": ["Kia", "Chevrolet", "Hyundai", "Leapmotor", "BYD", "Haval", "Chery", "Toyota", "Changan", "Volkswagen", "Geely", "MG", "Jetta"],
+      "active_msrp_trims": 206,
+      "unpriced_placeholder_brands": 31
+    }
+  },
+  "wave_1_immediate_priority": [
+    {
+      "brand": "Jetour",
+      "in_kottabolla_placeholders": true,
+      "official_domain": "jetour-motor.uz",
+      "distributor": "Jetour Uzbekistan (official)",
+      "models": ["X50", "X70", "X70 Plus", "Dashing", "T1", "T2"],
+      "price_range_uzs_mln": [247.0, 512.2],
+      "powertrains": ["ICE", "PHEV"],
+      "why_priority": "Top-5 non-UzAuto Chinese SUV search volume; T2 and Dashing are viral in UZ"
+    },
+    {
+      "brand": "Soueast",
+      "in_kottabolla_placeholders": true,
+      "official_domain": "soueast.uz",
+      "distributor": "Soueast Uzbekistan (official)",
+      "models": ["S06", "S07", "S08 DM", "S09", "S09 DM"],
+      "price_range_uzs_mln": [315.0, 451.1],
+      "powertrains": ["ICE", "PHEV"],
+      "why_priority": "Aggressive 2025-2026 UZ rollout with official UZS pricing & DM hybrids"
+    },
+    {
+      "brand": "Tank",
+      "in_kottabolla_placeholders": true,
+      "official_domain": "gwm.com.uz",
+      "distributor": "ADM Global / GWM Uzbekistan (official deal Feb 9, 2026; pilot assembly at ADM Jizzakh)",
+      "models": ["Tank 300", "Tank 500", "Tank 700"],
+      "price_range_uzs_mln": [415.0, 690.0],
+      "powertrains": ["ICE", "HEV", "PHEV"],
+      "why_priority": "High-margin off-road SUV leader; backed by ADM Global dealer network"
+    },
+    {
+      "brand": "Zeekr",
+      "in_kottabolla_placeholders": true,
+      "official_domain": "zeekr-cars.uz",
+      "distributor": "Evolux Auto (official)",
+      "models": ["Zeekr X", "Zeekr 7X", "Zeekr 001", "Zeekr 007", "Zeekr 009"],
+      "price_range_uzs_mln": [473.0, 774.0],
+      "powertrains": ["BEV"],
+      "why_priority": "Flagship premium BEV brand in Tashkent; official warranty vs grey-import comparison queries"
+    },
+    {
+      "brand": "Li Auto",
+      "in_kottabolla_placeholders": true,
+      "official_domain": "liauto.com.uz",
+      "distributor": "Li Auto Uzbekistan (official launch Oct 2025)",
+      "models": ["L6", "L7", "L8", "L9"],
+      "price_range_uzs_mln": [699.9, 1290.0],
+      "powertrains": ["EREV"],
+      "why_priority": "Highest search demand in premium family EREV segment ($38k-$91k+ used & official)"
+    },
+    {
+      "brand": "Deepal",
+      "in_kottabolla_placeholders": true,
+      "official_domain": "deepalauto.uz",
+      "distributor": "TAT Auto (official)",
+      "models": ["SL03", "S05", "S07", "G318", "S09"],
+      "price_range_uzs_mln": [340.0, 573.0],
+      "powertrains": ["BEV", "EREV"],
+      "why_priority": "Changan NEV sub-brand gaining fast traction against BYD Song Plus"
+    },
+    {
+      "brand": "Exeed",
+      "in_kottabolla_placeholders": false,
+      "official_domain": "exeed.uz",
+      "distributor": "Asaka Motors (official)",
+      "models": ["LX", "TXL", "RX", "VX"],
+      "price_range_uzs_mln": [299.0, 599.0],
+      "powertrains": ["ICE", "PHEV"],
+      "why_priority": "Official Asaka Motors brand not yet even in kottabolla brands table"
+    }
+  ],
+  "wave_2_official_distributors": [
+    {"brand": "Bestune", "in_kottabolla_placeholders": true, "official_domain": "bestuneuzbekistan.uz", "price_range_uzs_mln": [282.0, 425.0], "powertrains": ["ICE", "BEV"]},
+    {"brand": "Dongfeng", "in_kottabolla_placeholders": true, "official_domain": "dongfenguzbekistan.uz", "price_range_uzs_mln": [272.9, 409.9], "powertrains": ["ICE", "HEV", "BEV"]},
+    {"brand": "BAIC", "in_kottabolla_placeholders": true, "official_domain": "baicauto.uz", "price_range_uzs_mln": [278.7, 429.5], "powertrains": ["ICE"], "note": "Listed as Beijing in SQLite placeholders"},
+    {"brand": "JAC", "in_kottabolla_placeholders": true, "official_domain": "jacauto.uz", "price_range_uzs_mln": [314.0, 444.7], "powertrains": ["ICE", "BEV"]},
+    {"brand": "GAC / Aion", "in_kottabolla_placeholders": true, "official_domain": "gacmotor.uz", "price_range_uzs_mln": [290.0, 500.0], "powertrains": ["ICE", "BEV"]},
+    {"brand": "Hongqi", "in_kottabolla_placeholders": false, "official_domain": "hongqiuzbekistan.uz", "price_range_uzs_mln": [164.0, 277.0], "powertrains": ["BEV", "ICE"], "note": "E-QM5 ultra-popular in Tashkent comfort-taxi fleets"},
+    {"brand": "Lada", "in_kottabolla_placeholders": true, "official_domain": "lada-auto.uz", "price_range_uzs_mln": [240.0, 245.0], "powertrains": ["ICE"], "note": "Niva Legend official price verified"}
+  ],
+  "wave_3_newly_official": [
+    {"brand": "Omoda & Jaecoo", "status": "Integrating into Chery Uzbekistan official network", "price_approx_usd_k": [18.8, 22.0]},
+    {"brand": "Avatr", "in_kottabolla_placeholders": true, "official_domain": "avatr.co.uz", "powertrains": ["BEV", "EREV"]},
+    {"brand": "ROX Motor", "in_kottabolla_placeholders": true, "official_domain": "rox-motor.uz", "powertrains": ["EREV"]},
+    {"brand": "Wuling", "in_kottabolla_placeholders": true, "official_domain": "wuling-uzbekistan.uz", "distributor": "Asaka Motors (Wuling N111 minivan)"}
+  ],
+  "do_not_add_as_official": [
+    {"brand": "Skoda", "reason": "Official operations in Uzbekistan closed; no active official distributor MSRP"},
+    {"brand": "AITO", "reason": "Multi-brand grey/parallel importers only (~476M-807M UZS); do not mix with verified official dealer MSRP per EDITORIAL.md"}
+  ]
+}

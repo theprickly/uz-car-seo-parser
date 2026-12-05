@@ -1,0 +1,107 @@
+{
+  "meta": {
+    "dataset": "uzbekistan_tco_finance_regulatory_2026",
+    "updated_at": "2026-12-05",
+    "bhm_uzs": 440000,
+    "bhm_history": [
+      {"effective_from": "2024-10-01", "bhm_uzs": 375000},
+      {"effective_from": "2025-08-01", "bhm_uzs": 412000, "decree": "UP-91"},
+      {"effective_from": "2026-09-01", "bhm_uzs": 440000, "decree": "UP-115"}
+    ],
+    "cbu_policy_rate_pct": 14.0
+  },
+  "statutory_fees_and_taxes_2026": {
+    "gai_initial_registration_ice": {"bhm": 6.84, "uzs": 3009600},
+    "gai_initial_registration_ev_hybrid": {"bhm": 1.5, "uzs": 660000},
+    "gai_used_reregistration": {"bhm": 0.1, "uzs": 44000},
+    "notary_state_duty_non_relative": {"bhm": 3.0, "uzs": 1320000},
+    "notary_state_duty_close_relative": {"bhm": 0.15, "uzs": 66000},
+    "notary_escrow_and_checks_approx_bhm": 0.85,
+    "front_side_tinting_standard": {"bhm": 8.0, "uzs": 3520000},
+    "front_side_tinting_my_gov_uz": {"bhm": 7.2, "uzs": 3168000, "discount_pct": 10},
+    "rear_tinting_uzs": 0,
+    "gbo_my_gov_uz_permit": {"bhm": 0.3, "uzs": 132000, "note": "Physical tech passport replacement abolished Nov 1, 2025"},
+    "gbo_expired_cylinder_fine": {"bhm": 5.0, "uzs": 2200000, "inspection_interval_years": {"methane_cng": 3, "propane_lpg": 2}},
+    "osago_2026_pkm_458": {
+      "effective_from": "2026-01-01",
+      "payout_cap_uzs": 80000000,
+      "tashkent_and_region_limited_uzs": 192000,
+      "tashkent_and_region_unlimited_uzs": 384000,
+      "other_regions_limited_uzs": 160000,
+      "other_regions_unlimited_uzs": 320000
+    },
+    "ev_recycling_fee_pkm_52": {
+      "effective_from": "2025-05-01",
+      "applies_to": "Imported pure BEV (HS 8703 80) only; locally assembled BYD/NEVs exempt until 2030-01-01",
+      "under_3_years": {"bhm": 120, "uzs": 52800000},
+      "over_3_years": {"bhm": 210, "uzs": 92400000}
+    },
+    "customs_duties_2026": {
+      "vat_pct": 12.0,
+      "excise_pct": 0.0,
+      "pure_bev_duty_pct": 0.0,
+      "parallel_hybrid_new_duty_pct": 15.0,
+      "ice_new_formula": "15% + $0.4-$0.6 per cc (small-engine <=1.2L perks expired 2026-01-01)",
+      "ice_1_to_3_years_formula": "30% + $1.8-$2.5 per cc",
+      "ice_over_3_years_formula": "40% + $3.0 per cc"
+    },
+    "key_regulatory_reforms_2025_2026": [
+      {"date": "2025-05-01", "act": "PKM 52", "summary": "EV recycling fee raised 4x to 120 BHM (<=3y) / 210 BHM (>3y)"},
+      {"date": "2025-09-02", "act": "Cabinet decision", "summary": "Mandatory Piskent (UzTest) physical testing ground abolished"},
+      {"date": "2025-09-19", "act": "PKM 597", "summary": "Separate eco-certificate abolished (Euro-4 floor retained; BEV exempt)"},
+      {"date": "2025-11-01", "act": "SBDD reform", "summary": "Physical tech passport swap on CNG/LPG install abolished; QR cylinder checks via UGAZ"},
+      {"date": "2025-12-01", "act": "Fuel reform", "summary": "Nationwide retail AI-80 petrol ban"},
+      {"date": "2026-01-01", "act": "PKM 458 & PKM 562", "summary": "OSAGO payout doubled to 80M UZS (192k/160k tariffs); avtoraqam.uzex.uz auctions replaced by fixed-price selection"},
+      {"date": "2026-04-01", "act": "UP-246", "summary": "Mandatory cashless bank escrow for cars <=10 yrs old; 5-year tech passport validity"},
+      {"date": "2026-06-04", "act": "Import reform", "summary": "1 personal imported car per year cap abolished"}
+    ]
+  },
+  "fuel_and_charging_late_2026": {
+    "ai80_status": "Banned in retail since 2025-12-01",
+    "ai92_local_uzs_per_l": [11500, 12200],
+    "ai92_imported_uzs_per_l": [15200, 16700],
+    "ai95_uzs_per_l": [17200, 21100],
+    "methane_cng_uzs_per_m3": [5500, 5800],
+    "methane_install_4gen_uzs_mln": [4.0, 12.0],
+    "methane_winter_risk": "2-week nationwide private AGNKS shutdown occurred Jan 19 - Feb 1, 2026",
+    "propane_lpg_uzs_per_l": [7600, 11400],
+    "propane_market_shock": "Price cap lifted Sep 17, 2026; UZEX jumped +65% to 12.2M UZS/t, erasing LPG economic edge vs AI-92",
+    "home_electricity_pkm_243_from_2026_06_01_uzs_per_kwh": [
+      {"tier_kwh_month": "0-200", "uzs_per_kwh": 650},
+      {"tier_kwh_month": "201-500", "uzs_per_kwh": 900},
+      {"tier_kwh_month": "501-1000", "uzs_per_kwh": 1100},
+      {"tier_kwh_month": "1001-5000", "uzs_per_kwh": 1600}
+    ],
+    "public_ev_charging": {
+      "total_stations_uz": 1675,
+      "tashkent_share_pct": 62,
+      "regions_share_pct": 38,
+      "networks": [
+        {"name": "Megawatt", "stations": 300, "tariff_uzs_per_kwh": [2000, 2800]},
+        {"name": "TokBor", "stations_min": 180, "dc_tariff_uzs_per_kwh": 2950},
+        {"name": "Pulse EV", "stations_range": [30, 36]}
+      ]
+    }
+  },
+  "auto_loans_and_installments_2h_2026": {
+    "system_weighted_avg_apr_pct": [21.6, 21.8],
+    "prior_year_jul_2025_avg_apr_pct": 24.1,
+    "used_car_loan_apr_pct": [24.0, 29.0],
+    "typical_down_payment_pct": [25, 50],
+    "mandatory_kasko_pct_per_year": [1.0, 3.0],
+    "cbu_dti_limit_pct": 50,
+    "banks": [
+      {"bank": "Asakabank", "avg_apr_pct": 18.8},
+      {"bank": "Ipak Yo'li Bank", "avg_apr_pct": 21.0},
+      {"bank": "SQB (Uzpromstroybank)", "avg_apr_pct": 21.3},
+      {"bank": "NBU", "avg_apr_pct": 21.3},
+      {"bank": "Orient Finans Bank (OFB)", "avg_apr_pct": 22.7},
+      {"bank": "Davr Bank", "avg_apr_pct": 25.3},
+      {"bank": "Hamkorbank", "avg_apr_pct": 26.8}
+    ],
+    "dealer_zero_pct_installments": {
+      "active_brands": ["Chevrolet (Tracker, Onix)", "BYD", "Kia (Sonet)", "Chery", "Haval", "Changan"],
+      "caveat": "Applies to full MSRP (forfeits cash discount) + requires mandatory KASKO (1.0-3.0%/yr) and higher down payment (30-50%)"
+    }
+  }
+}

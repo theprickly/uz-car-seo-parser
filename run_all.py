@@ -51,6 +51,12 @@ def main():
             src = dist_dir / "data" / fname
             if src.exists():
                 shutil.copy2(src, out_dir / fname)
+        research_src = ROOT_DIR / "research"
+        if research_src.is_dir():
+            research_dst = dist_dir / "data" / "research"
+            if research_dst.exists():
+                shutil.rmtree(research_dst)
+            shutil.copytree(research_src, research_dst)
 
     print("==> [3/3] Running full SEO & broken-link integrity gate...")
     rc = verify_site.verify(dist_dir)

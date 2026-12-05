@@ -1,0 +1,37 @@
+{
+  "meta": {
+    "dataset": "kottabolla_seo_and_product_roadmap_2026",
+    "updated_at": "2026-12-05",
+    "uz_search_engine_shares": {
+      "google_pct": [73, 81],
+      "yandex_pct": [17, 25],
+      "ai_referral_leader": "ChatGPT (>95% of AI referrals in UZ)"
+    }
+  },
+  "competitor_landscape": [
+    {"domain": "a-bozor.uz", "threat_level": "high_rising", "strengths": "Used price medians, 24h trade-in, auctions, Garage", "blind_spots": "No editorial trilingual comparisons, no TCO/fuel/loan calculator depth"},
+    {"domain": "autostrada.uz", "threat_level": "high_content", "strengths": "Strong Russian automotive news & UZ regulatory coverage", "blind_spots": "Weak Uzbek Latin/Cyrillic SEO, no structured trim/used-index database"},
+    {"domain": "avtoelon.uz", "threat_level": "high_classifieds", "strengths": "Dominant classifieds inventory & brand recognition", "blind_spots": "Raw ads without verified dealer MSRP vs used depreciation analytics or TCO"},
+    {"domain": "olx.uz", "threat_level": "medium_classifieds", "strengths": "Massive C2C supply", "blind_spots": "Heavy price noise (USD/UZS mix, 'dogovornaya', fakes), zero editorial authority"},
+    {"domain": "uzumavto.uz", "threat_level": "medium", "strengths": "Fintech/installment ecosystem brand", "blind_spots": "Closed to crawlers, limited organic SEO breadth"},
+    {"domain": "qanchachiqadi.uz", "threat_level": "medium_tools", "strengths": "Regulatory calculators (rastamojka, fees)", "blind_spots": "Not connected to live car catalog or model-vs-model buying journeys"},
+    {"domain": "bank.uz", "threat_level": "medium_finance", "strengths": "Bank auto-loan directory", "blind_spots": "Not linked to specific car trims or 0% dealer installment effective-APR comparisons"}
+  ],
+  "top_15_prioritized_roadmap": [
+    {"rank": 1, "priority": "P0", "feature": "300-500+ UZ-localized Model A vs B comparisons (trilingual)", "impact": "Captures massive commercial intent currently leaking to Russian auto.ru/drom.ru with wrong prices/trims"},
+    {"rank": 2, "priority": "P0", "feature": "Dual-currency UZS + USD Budget Hubs ($10k/$15k/$20k/$30k & 150/200/300/500M UZS)", "impact": "Matches real bilingual UZ mental model (new cars in UZS, used cars in USD)"},
+    {"rank": 3, "priority": "P0", "feature": "Fuel Payback Calculator: AI-92/95 vs Methane (winter risk) vs Propane vs Home/DC EV", "impact": "Interactive link magnet solving the #1 UZ buyer question post AI-80 ban & LPG price shock"},
+    {"rank": 4, "priority": "P0", "feature": "'Pod Klyuch' Out-the-Door Price Breakdown on every car page (GAI 6.84/1.5 BHM, OSAGO, tinting, notary/escrow)", "impact": "Turns raw MSRP into real cash-needed-today figure — unique vs every UZ competitor"},
+    {"rank": 5, "priority": "P0", "feature": "Weekly 'Bozor Indeksi' (Official MSRP vs Secondary Median & Depreciation %)", "impact": "Media-citable benchmark data driving backlinks & ChatGPT/AI citations"},
+    {"rank": 6, "priority": "P1", "feature": "Effective-APR Bank Loan vs 0% Dealer Installment vs Leasing Comparator", "impact": "Direct CPA/lead-gen monetization across 9 UZ banks & official dealers"},
+    {"rank": 7, "priority": "P1", "feature": "Wave-1 Missing Official Brands Catalog Expansion (Jetour, Soueast, Tank, Zeekr, Li Auto, Deepal, Exeed)", "impact": "Closes the single biggest catalog gap against >18.4% Chinese/NEV market share"},
+    {"rank": 8, "priority": "P1", "feature": "Import / Rastamojka + 120/210 BHM Util-Sbor vs Local Official Dealer Calculator", "impact": "High-intent traffic for BYD/Zeekr/Li Auto/Korean imports"},
+    {"rank": 9, "priority": "P1", "feature": "Yandex Go / Taxi ROI Simulator (Cobalt CNG vs BYD Chazor vs Hongqi E-QM5)", "impact": "Captures high-frequency commercial fleet & driver segment"},
+    {"rank": 10, "priority": "P1", "feature": "EV Real-World Winter/Summer Range & Intercity Charging Corridor Planner (1,675 stations)", "impact": "Removes #1 EV adoption barrier outside Tashkent"},
+    {"rank": 11, "priority": "P1", "feature": "Regional Price Spread & Liquidity Pages (7+ regions: Toshkent, Samarqand, Farg'ona, Buxoro, etc.)", "impact": "Low-competition long-tail SEO in Uzbek Latin & Cyrillic"},
+    {"rank": 12, "priority": "P2", "feature": "Wave-2 Official Brands (Bestune, Dongfeng, BAIC, JAC, GAC/Aion, Hongqi, Lada)", "impact": "Full official market coverage across 27+ brands"},
+    {"rank": 13, "priority": "P2", "feature": "2026 Regulatory Guides Hub (Apr 2026 Escrow, 5-yr Tech Passport, OSAGO PKM 458, GBO QR)", "impact": "High-volume informational top-of-funnel converting into catalog/calculators"},
+    {"rank": 14, "priority": "P2", "feature": "AI-Ready Structured Data & llms.txt + JSON-LD Vehicle/Offer/FAQPage across all 3 scripts", "impact": "Dominates ChatGPT (>95% of UZ AI referrals) & Google Rich Results"},
+    {"rank": 15, "priority": "P2", "feature": "Automated Price-Drop & Resale Value Alerts (Telegram Bot + Web)", "impact": "Turns one-time SEO visitors into returning direct traffic"}
+  ]
+}

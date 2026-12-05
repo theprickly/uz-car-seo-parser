@@ -40,19 +40,26 @@ def _http_get(url: str, timeout: int = 15) -> bytes:
 
 
 def fetch_cbu_usd_rate(snapshots_dir: Path, live: bool = False) -> dict:
-    """Fetch official USD/UZS rate from cbu.uz (or load cached / default)."""
+    """Fetch official USD/EUR/CNY/RUB -> UZS rates from cbu.uz (or load cached / default)."""
     rate_path = snapshots_dir / "exchange_rate.json"
     if live:
         try:
-            raw = _http_get("https://cbu.uz/ru/arkhiv-kursov-valyut/json/USD/", timeout=12)
+            raw = _http_get("https://cbu.uz/ru/arkhiv-kursov-valyut/json/", timeout=12)
             arr = json.loads(raw.decode("utf-8"))
-            if isinstance(arr, list) and arr and "Rate" in arr[0]:
-                rate_val = int(round(float(arr[0]["Rate"])))
+            by_ccy = {item.get("Ccy"): item for item in arr if isinstance(item, dict) and item.get("Ccy")}
+            usd_item = by_ccy.get("USD")
+            if usd_item and "Rate" in usd_item:
+                rate_val = int(round(float(usd_item["Rate"])))
                 if 8000 <= rate_val <= 25000:
+                    rates = {}
+                    for ccy in ("USD", "EUR", "CNY", "RUB"):
+                        if ccy in by_ccy and "Rate" in by_ccy[ccy]:
+                            rates[ccy] = round(float(by_ccy[ccy]["Rate"]), 2)
                     payload = {
                         "usd_to_uzs": rate_val,
+                        "rates": rates,
                         "source": "cbu.uz",
-                        "date": arr[0].get("Date") or datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+                        "date": usd_item.get("Date") or datetime.now(timezone.utc).strftime("%Y-%m-%d"),
                     }
                     rate_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
                     return payload
@@ -64,9 +71,43 @@ def fetch_cbu_usd_rate(snapshots_dir: Path, live: bool = False) -> dict:
             return json.loads(rate_path.read_text(encoding="utf-8"))
         except Exception:
             pass
-    payload = {"usd_to_uzs": DEFAULT_USD_TO_UZS, "source": "cached_default", "date": datetime.now(timezone.utc).strftime("%Y-%m-%d")}
+    payload = {"usd_to_uzs": DEFAULT_USD_TO_UZS, "rates": {"USD": DEFAULT_USD_TO_UZS}, "source": "cached_default", "date": datetime.now(timezone.utc).strftime("%Y-%m-%d")}
     rate_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     return payload
+
+
+def fetch_skoka_auto_data(snapshots_dir: Path, kottabolla_dir: Path, live: bool = False) -> dict:
+    """Fetch open CC BY 4.0 Uzbekistan fuel/OSAGO/EV charging data from skoka.uz (or local kottabolla copy)."""
+    skoka_out = snapshots_dir / "skoka_auto.json"
+    base = "https://skoka.uz/data/auto/v1/"
+    files = ("observations", "electricity-tariffs", "charging-tariffs", "service-costs")
+    bundle = {}
+    source_tag = "none"
+    if live:
+        ok = {}
+        for name in files:
+            try:
+                raw = _http_get(f"{base}{name}.json", timeout=15)
+                ok[name] = json.loads(raw.decode("utf-8"))
+            except Exception:
+                pass
+        if ok:
+            bundle = ok
+            source_tag = "skoka.uz (live CC BY 4.0)"
+    if not bundle:
+        local_skoka = kottabolla_dir / "data" / "skoka"
+        if local_skoka.is_dir():
+            for name in files:
+                p = local_skoka / f"{name}.json"
+                if p.is_file():
+                    bundle[name] = json.loads(p.read_text(encoding="utf-8"))
+            if bundle:
+                source_tag = "kottabolla/data/skoka (cached CC BY 4.0)"
+    if bundle:
+        payload = {"source": source_tag, "retrieved_at": datetime.now(timezone.utc).isoformat(), "data": bundle}
+        skoka_out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        return {"source": source_tag, "datasets": sorted(bundle.keys())}
+    return {"source": "unavailable", "datasets": []}
 
 
 def export_kottabolla_catalog(kottabolla_dir: Path, snapshots_dir: Path) -> int:
@@ -239,6 +280,7 @@ def seed_offline_secondary_if_missing(snapshots_dir: Path) -> int:
 def collect(snapshots_dir: Path = DEFAULT_SNAPSHOTS_DIR, kottabolla_dir: Path = DEFAULT_KOTTABOLLA_DIR, live: bool = False) -> dict:
     snapshots_dir.mkdir(parents=True, exist_ok=True)
     rate_info = fetch_cbu_usd_rate(snapshots_dir, live=live)
+    skoka_info = fetch_skoka_auto_data(snapshots_dir, kottabolla_dir, live=live)
     catalog_count = export_kottabolla_catalog(kottabolla_dir, snapshots_dir)
 
     live_stats = {"olx_files": 0, "avtoelon_files": 0, "errors": []}
@@ -256,7 +298,9 @@ def collect(snapshots_dir: Path = DEFAULT_SNAPSHOTS_DIR, kottabolla_dir: Path = 
         "synced_at": datetime.now(timezone.utc).isoformat(),
         "mode": "live" if live else "local_catalog",
         "usd_to_uzs": rate_info["usd_to_uzs"],
+        "rates": rate_info.get("rates", {}),
         "rate_source": rate_info["source"],
+        "skoka": skoka_info,
         "official_catalog_trims": catalog_count,
         "secondary_snapshot_files": sec_files,
         "live_fetch": live_stats,

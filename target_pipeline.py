@@ -1682,7 +1682,7 @@ def run_pipeline(snapshot_dir: str, usd_to_uzs: int = 12900) -> dict:
     listings = []
     outliers = 0
     for path in sorted(root.iterdir()):
-        if path.name == "manifest.json":
+        if path.name in ("manifest.json", "sync_manifest.json", "exchange_rate.json", "skoka_auto.json"):
             continue
         if path.suffix == ".html":
             rows, out = parse_html_snapshot(path, usd_to_uzs)

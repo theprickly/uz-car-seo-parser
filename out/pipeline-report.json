@@ -1,13 +1,13 @@
 {
-  "built_at": "2026-12-05T01:25:19.524510+00:00",
-  "usd_to_uzs": 12084,
+  "built_at": "2026-12-05T01:42:46.410109+00:00",
+  "usd_to_uzs": 12900,
   "base_path": "/uz-car-seo-parser",
-  "listings_total": 241,
+  "listings_total": 240,
   "listings_new": 206,
-  "listings_used": 35,
+  "listings_used": 34,
   "used_market_models": 10,
   "seo_mdx_pages": 690,
-  "html_site_urls": 711,
+  "html_site_urls": 714,
   "rejected_outliers": 9,
-  "duplicates_removed": 1
+  "duplicates_removed": 2
 }

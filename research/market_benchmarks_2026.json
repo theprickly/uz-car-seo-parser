@@ -1,0 +1,125 @@
+{
+  "meta": {
+    "dataset": "uzbekistan_car_market_benchmarks_2026",
+    "updated_at": "2026-12-05",
+    "cbu_usd_to_uzs_reference": 12084,
+    "bhm_uzs": 440000,
+    "bhm_effective_from": "2026-09-01",
+    "sources": [
+      "Stat.uz (Agency of Statistics of Uzbekistan)",
+      "CEIR (Center for Economic Research and Reforms)",
+      "IMRI (Institute for Macroeconomic and Regional Studies)",
+      "CBU.uz (Central Bank of Uzbekistan)",
+      "Ministry of Economy and Finance of Uzbekistan",
+      "OLX.uz / Avtoelon.uz / Uzum Avto / A-Bozor market observations (2025-2026)"
+    ]
+  },
+  "macro_production_and_sales": {
+    "local_production_2025_stat_uz": 457883,
+    "local_production_2025_minfin": 464589,
+    "local_production_jan_oct_2026": 410861,
+    "local_production_yoy_2026_pct": 9.7,
+    "local_production_govt_target_2026": 510000,
+    "primary_retail_2025_approx": 426500,
+    "primary_retail_jan_oct_2026": 318900,
+    "primary_retail_yoy_2026_pct": -6.5,
+    "secondary_market_h1_2026_approx": 240000,
+    "secondary_market_h1_2026_yoy_pct": -18.0,
+    "secondary_share_of_passenger_aug_2026_pct": 50.2,
+    "ev_fleet_total_late_2026_min": 109000,
+    "ev_monthly_sales_late_2026_range": [9200, 9300],
+    "ev_tashkent_share_pct_range": [63, 71]
+  },
+  "oem_market_shares_2025_vs_2026": [
+    {
+      "oem": "UzAuto Motors (Chevrolet)",
+      "production_2025": 393209,
+      "production_jan_oct_2026": 325782,
+      "retail_share_2025_pct": 83.0,
+      "retail_share_nov_2026_pct": 74.0,
+      "yoy_share_shift_pp": -7.8,
+      "key_models": ["Cobalt (161.2k in 2025)", "Damas/Move/Max (93.7k in 2025)", "Tracker (50.4k)", "Onix (33.1k)", "Gentra (discontinued)"]
+    },
+    {
+      "oem": "ADM Global / Roodell (ADM Jizzakh)",
+      "production_2025": 45741,
+      "production_jan_oct_2026": 41764,
+      "retail_share_2025_pct": 10.8,
+      "retail_share_nov_2026_pct": 12.3,
+      "key_models": ["Kia (26.3k in 2025; 25.9k Jan-Oct 2026; K3 CKD Apr 2026)", "Chery (9.35k -> 7.4k)", "Haval (9.34k -> 7.1k)", "Tank (official deal Feb 2026)", "Changan UNI-E CKD"]
+    },
+    {
+      "oem": "BYD Uzbekistan Factory (Jizzakh)",
+      "production_2025": 20200,
+      "production_jan_oct_2026": 31541,
+      "retail_share_2025_pct": 5.6,
+      "retail_share_nov_2026_pct": 10.7,
+      "key_models": ["BYD Chazor", "BYD Song Plus DM-i", "BYD Yuan Up (added 2026)"],
+      "target_2030_units": 200000
+    },
+    {
+      "oem": "Asaka Motors (Sirdarya)",
+      "production_2025": 5586,
+      "production_jan_oct_2026": 11774,
+      "key_models": ["Hyundai", "Wuling N111", "Exeed", "Stellantis/MG projects"]
+    },
+    {
+      "oem": "Alyans Auto (ex-Jizzakh Auto)",
+      "capacity_units_yr": 20000,
+      "key_models": ["Volkswagen SKD", "Jetta SKD"]
+    },
+    {
+      "oem": "Leapmotor Bukhara NEV Plant (signed Apr 2026)",
+      "phase1_capacity_units_yr": 20000,
+      "investment_usd_mln_range": [50, 350]
+    }
+  ],
+  "imports_2025_vs_2026": {
+    "total_2025_units": 79822,
+    "total_2025_value_usd_mln": 1170,
+    "bev_2025_units": 56832,
+    "bev_2025_share_pct": 71.2,
+    "ice_2025_units": 19871,
+    "hybrid_2025_units": 3017,
+    "jan_aug_2026_value_usd_mln": 1103,
+    "jan_aug_2026_value_yoy_pct": 72.6,
+    "bev_jan_aug_2026_units": 54826,
+    "bev_jan_aug_2026_share_pct": 69.4,
+    "bev_jan_aug_2026_avg_customs_usd": 11207,
+    "hybrid_jan_aug_2026_units": 11130,
+    "hybrid_jan_aug_2026_share_pct": 14.1,
+    "ice_jan_aug_2026_share_pct": 16.5,
+    "chinese_brands_combined_primary_share_jan_oct_2026_pct_min": 18.4
+  },
+  "used_car_benchmarks_21_models": [
+    {"brand": "Chevrolet", "model": "Cobalt", "used_min_usd": 8500, "used_max_usd": 13000, "liquidity": "ultra_high", "dominant_fuel": "petrol_and_methane", "notes": "Mass-market benchmark; minimal depreciation vs official MSRP due to high taxi/regional demand"},
+    {"brand": "Chevrolet", "model": "Gentra / Lacetti", "used_min_usd": 9000, "used_max_usd": 15500, "liquidity": "ultra_high", "dominant_fuel": "petrol_and_methane", "notes": "Discontinued at UzAuto; retains strong secondary premium for low-mileage 2022-2024 AT units"},
+    {"brand": "Chevrolet", "model": "Damas", "used_min_usd": 4800, "used_max_usd": 9500, "liquidity": "ultra_high", "dominant_fuel": "methane_and_petrol", "notes": "Commercial workhorse; regional demand stronger than Tashkent; new Move/Max refreshes supply"},
+    {"brand": "Chevrolet", "model": "Nexia-3", "used_min_usd": 7500, "used_max_usd": 10500, "liquidity": "high", "dominant_fuel": "petrol_and_methane", "notes": "Discontinued budget sedan; core regional and entry-taxi segment"},
+    {"brand": "Chevrolet", "model": "Spark", "used_min_usd": 6800, "used_max_usd": 10000, "liquidity": "high", "dominant_fuel": "petrol", "notes": "Urban compact A-segment; AT trims hold value tightly in Tashkent"},
+    {"brand": "Chevrolet", "model": "Onix", "used_min_usd": 12800, "used_max_usd": 14500, "liquidity": "medium_high", "dominant_fuel": "petrol", "notes": "Turbo 1.2L requires AI-92/95; slower resale than Cobalt but boosted by 0% dealer installments"},
+    {"brand": "Chevrolet", "model": "Tracker", "used_min_usd": 17000, "used_max_usd": 23000, "liquidity": "medium_high", "dominant_fuel": "petrol", "notes": "SUV-B crossover; strong competition from Kia Sonet and BYD Yuan Up"},
+    {"brand": "Chevrolet", "model": "Malibu 2 / XL", "used_min_usd": 18000, "used_max_usd": 34000, "liquidity": "medium_high", "dominant_fuel": "petrol", "notes": "Executive D-segment icon in UZ; wide spread by year (2018-2025) and Turbo vs XL trim"},
+    {"brand": "Chevrolet", "model": "Captiva", "used_min_usd": 12000, "used_max_usd": 23000, "liquidity": "medium", "dominant_fuel": "petrol_and_propane", "notes": "Legacy Captiva 3/4 vs newer Captiva 5; family 7-seater demand"},
+    {"brand": "Chevrolet", "model": "Equinox", "used_min_usd": 23000, "used_max_usd": 38000, "liquidity": "medium", "dominant_fuel": "petrol_and_mhev", "notes": "2.0T AWD SUV-C; competes directly with Song Plus DM-i and Haval H6/Dargo"},
+    {"brand": "BYD", "model": "Chazor", "used_min_usd": 12500, "used_max_usd": 19500, "liquidity": "high", "dominant_fuel": "phev", "depreciation_vs_new_pct_range": [15, 20], "notes": "Fastest-growing taxi & commuter hybrid sedan; 15-20% faster depreciation than Cobalt"},
+    {"brand": "BYD", "model": "Song Plus DM-i", "used_min_usd": 20000, "used_max_usd": 28000, "liquidity": "high", "dominant_fuel": "phev", "notes": "Best-selling hybrid SUV-C; strong liquidity in Tashkent and Samarkand"},
+    {"brand": "BYD", "model": "Seagull", "used_min_usd": 11000, "used_max_usd": 14500, "liquidity": "high", "dominant_fuel": "bev", "notes": "Entry urban EV; heavily impacted by 2025 120-BHM recycling fee on new grey imports"},
+    {"brand": "BYD", "model": "Yuan Up", "used_min_usd": 18000, "used_max_usd": 22500, "liquidity": "medium_high", "dominant_fuel": "bev", "notes": "Added to BYD Uzbekistan local assembly in 2026; compact EV crossover"},
+    {"brand": "Kia", "model": "Sonet", "used_min_usd": 15000, "used_max_usd": 19500, "liquidity": "high", "dominant_fuel": "petrol", "notes": "ADM Jizzakh hit; naturally aspirated 1.5L appeals to conservative buyers"},
+    {"brand": "Kia", "model": "K5", "used_min_usd": 20000, "used_max_usd": 34000, "liquidity": "medium_high", "dominant_fuel": "petrol", "notes": "Main D-segment rival to Malibu XL and Camry; strong Tashkent business demand"},
+    {"brand": "Chery", "model": "Tiggo 7 Pro", "used_min_usd": 13500, "used_max_usd": 19500, "liquidity": "medium", "dominant_fuel": "petrol", "notes": "Higher 2-3 year depreciation vs Kia/Chevrolet; attractive secondary value"},
+    {"brand": "Haval", "model": "Jolion", "used_min_usd": 16000, "used_max_usd": 22000, "liquidity": "medium", "dominant_fuel": "petrol", "notes": "ADM Jizzakh SUV-B; steady demand in Tashkent and regional centers"},
+    {"brand": "Hyundai", "model": "Elantra", "used_min_usd": 13000, "used_max_usd": 23000, "liquidity": "medium_high", "dominant_fuel": "petrol", "notes": "Wide spread between US-salvage/Korea imports and official Asaka Motors units"},
+    {"brand": "Toyota", "model": "Camry (2018+)", "used_min_usd": 25000, "used_max_usd": 55000, "liquidity": "medium_high", "dominant_fuel": "petrol_and_hev", "notes": "XV70/XV80 status sedan; strongest long-term value retention in premium mass segment"},
+    {"brand": "Li Auto", "model": "L7 / L9", "used_min_usd": 38000, "used_max_usd": 91000, "liquidity": "medium", "dominant_fuel": "erev", "notes": "L7: $38k-$60k+; L9: $55k-$91k+; official distributor launched Oct 2025 reducing grey-import risk"}
+  ],
+  "regional_spreads": [
+    {"region": "Toshkent", "ev_share_pct": "63-71%", "profile": "Deepest liquidity, highest NEV/premium share, lowest EV/Chinese SUV prices due to competition"},
+    {"region": "Samarqand", "profile": "High hybrid/EV adoption growth, strong tourist/intercity sedan demand"},
+    {"region": "Farg'ona / Andijon / Namangan (Valley)", "profile": "Highest methane-equipped Chevrolet density; Damas/Cobalt/Gentra trade at tight spreads or slight premiums vs Tashkent"},
+    {"region": "Buxoro / Navoiy", "profile": "Long intercity distances favor methane ICE and PHEV (Chazor/Song Plus) over pure BEV"},
+    {"region": "Qashqadaryo / Surxondaryo", "profile": "Price-sensitive ICE/CNG core; higher transport premium on imported Chinese/Korean crossovers"},
+    {"region": "Xorazm / Qoraqalpog'iston", "profile": "Damas/Cobalt stronghold (UzAuto Khorezm plant); lower EV charger density"}
+  ]
+}

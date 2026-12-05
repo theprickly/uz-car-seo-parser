@@ -161,11 +161,13 @@ def _nav_labels(lang: str):
         return {
             "home": "Каталог", "used": "Вторичка", "compare": "Сравнения",
             "budget": "До 200 млн", "toshkent": "Ташкент", "tasks": "Подбор",
+            "research": "Исследование 2026",
             "footer": "kottabolla.uz — независимый анализ рынка новых и б/у автомобилей Узбекистана.",
         }
     base = {
         "home": "Katalog", "used": "Ikkilamchi bozor", "compare": "Solishtirish",
         "budget": "200 mln gacha", "toshkent": "Toshkent", "tasks": "Vazifa",
+        "research": "Tadqiqot 2026",
         "footer": "kottabolla.uz — O'zbekiston yangi va ikkilamchi avtobozorining mustaqil tahlili.",
     }
     return {k: tp.uz_lat_to_cyr(v) for k, v in base.items()} if lang == "kr" else base
@@ -212,6 +214,7 @@ def _html_shell(lang: str, title: str, desc: str, canonical: str, hreflang: dict
       <a href="{pref}/avto/200-mln-gacha/">{html_lib.escape(nav['budget'])}</a>
       <a href="{pref}/hudud/toshkent/">{html_lib.escape(nav['toshkent'])}</a>
       <a href="{pref}/vazifa/oila/">{html_lib.escape(nav['tasks'])}</a>
+      <a href="{pref}/research/">{html_lib.escape(nav['research'])}</a>
     </nav>
     <div class="langs">
       <a href="{hreflang['uz']}" class="{'active' if lang == 'uz' else ''}">O'z</a>
@@ -418,6 +421,165 @@ render();
             _write_page(site_dir, hl[lang], _html_shell(lang, title, title, f"{SITE_BASE}{hl[lang]}", hl, html_body), urls)
 
 
+def _load_research_json(filename: str) -> dict:
+    p = Path(__file__).resolve().parent / "research" / filename
+    if p.is_file():
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+    return {}
+
+
+def _build_research_hub(site_dir: Path, usd_to_uzs: int, urls: list, sync_info: dict = None):
+    bm = _load_research_json("market_benchmarks_2026.json")
+    mb = _load_research_json("missing_brands_candidates.json")
+    tf = _load_research_json("tco_and_finance_2026.json")
+    sr = _load_research_json("seo_roadmap_2026.json")
+    if not (bm and mb and tf and sr):
+        return
+
+    rates = (sync_info or {}).get("rates") or {"USD": usd_to_uzs}
+    rates_line = " · ".join(f"1 {k} = {tp._fmt_price(int(round(v)))} UZS" for k, v in rates.items())
+    hl = {"uz": "/research/", "kr": "/kr/research/", "ru": "/ru/research/"}
+
+    for lang in ("uz", "kr", "ru"):
+        if lang == "ru":
+            title = "Исследование авторынка Узбекистана 2026 — kottabolla.uz"
+            desc = "Полный срез авторынка Узбекистана 2025–2026: доли OEM, 21 модель вторички, 17 недостающих брендов, кредиты 9 банков, TCO под ключ и Топ-15 SEO-роста."
+            kicker = f"Аналитика рынка 2026 · БРВ = 440 000 сум · {rates_line}"
+            h1 = "Исследование автомобильного рынка Узбекистана (2025–2026)"
+            lead = "Верифицированные данные Stat.uz, ЦЭИР, ЦБ РУз и дилерских каталогов: сдвиг долей рынка, 21 модель вторички, топливный перелом, сборы «под ключ» и план скачка для kottabolla.uz."
+            kpi = (("410 861", "Выпуск янв–окт 2026 (+9,7%)"), ("74,0%", "Доля UzAuto (−7,8 п.п.)"), ("109 000+", "Парк EV (1 675 ЭЗС)"), ("21,6%", "Ср. ставка автокредита"))
+            sec = (
+                "1. Ориентиры вторичного рынка (21 ключевая модель)",
+                "2. Приоритетные недостающие официальные бренды (Волна 1)",
+                "3. Автокредиты (2П 2026) и сборы «под ключ» (БРВ = 440 000 сум)",
+                "4. Топ-15 приоритетов роста для kottabolla.uz",
+            )
+            c_used = ("Модель", "Диапазон (USD)", "Оценка (млн сум)", "Ликвидность", "Топливо")
+            c_br = ("Бренд", "Офиц. сайт", "Модели", "Цены (млн сум)", "СУ")
+            c_fin = ("Параметр / Банк", "Значение 2026")
+            c_road = ("Приоритет", "Инициатива", "Эффект для роста")
+        else:
+            t_uz = "O'zbekiston avtobozori tadqiqoti 2026 — kottabolla.uz"
+            d_uz = "O'zbekiston avtobozori 2025–2026 to'liq tahlili: zavod ulushlari, 21 ta b/u model narxlari, 17 ta yetishmayotgan rasmiy brend, bank kreditlari va TCO."
+            kicker_uz = f"Bozor tadqiqoti 2026 · BHM = 440 000 so'm · {rates_line}"
+            h1_uz = "O'zbekiston avtomobil bozori tadqiqoti (2025–2026)"
+            lead_uz = "Stat.uz, Markaziy bank va rasmiy dilerlar ma'lumotlari asosida bozor ulushlari, ikkilamchi bozor orientirlari, yoqilg'i iqtisodiyoti va kottabolla.uz o'sish rejasi."
+            kpi_uz = (("410 861", "Ishlab chiqarish (yan-okt 2026)"), ("74,0%", "UzAuto ulushi (−7,8 f.p.)"), ("109 000+", "EV parki (1 675 EZS)"), ("21,6%", "O'rtacha avtokredit stavkasi"))
+            sec_uz = (
+                "1. Ikkilamchi bozor narx orientirlari (21 model)",
+                "2. Katalogga birinchi qo'shiladigan rasmiy brendlar (1-to'lqin)",
+                "3. Avtokreditlar (2026) va «kalitgacha» to'lovlar (BHM = 440 000 so'm)",
+                "4. kottabolla.uz uchun Top-15 o'sish rejasi",
+            )
+            cu_uz = ("Model", "Diapazon (USD)", "Taxminiy (mln so'm)", "Likvidlik", "Yoqilg'i")
+            cb_uz = ("Brend", "Rasmiy sayt", "Modellar", "Narxlar (mln so'm)", "Turi")
+            cf_uz = ("Ko'rsatkich / Bank", "2026 qiymati")
+            cr_uz = ("Ustuvorlik", "Yo'nalish", "O'sish samarasi")
+            if lang == "kr":
+                title, desc, kicker, h1, lead = map(tp.uz_lat_to_cyr, (t_uz, d_uz, kicker_uz, h1_uz, lead_uz))
+                kpi = tuple((v, tp.uz_lat_to_cyr(k)) for v, k in kpi_uz)
+                sec = tuple(tp.uz_lat_to_cyr(x) for x in sec_uz)
+                c_used = tuple(tp.uz_lat_to_cyr(x) for x in cu_uz)
+                c_br = tuple(tp.uz_lat_to_cyr(x) for x in cb_uz)
+                c_fin = tuple(tp.uz_lat_to_cyr(x) for x in cf_uz)
+                c_road = tuple(tp.uz_lat_to_cyr(x) for x in cr_uz)
+            else:
+                title, desc, kicker, h1, lead, kpi, sec, c_used, c_br, c_fin, c_road = (
+                    t_uz, d_uz, kicker_uz, h1_uz, lead_uz, kpi_uz, sec_uz, cu_uz, cb_uz, cf_uz, cr_uz
+                )
+
+        used_rows = []
+        for item in bm.get("used_car_benchmarks_21_models", []):
+            mn_u, mx_u = item["used_min_usd"], item["used_max_usd"]
+            mn_m = round(mn_u * usd_to_uzs / 1_000_000, 1)
+            mx_m = round(mx_u * usd_to_uzs / 1_000_000, 1)
+            used_rows.append(
+                f"<tr><td><strong>{html_lib.escape(item['brand'] + ' ' + item['model'])}</strong></td>"
+                f"<td>${tp._fmt_price(mn_u)} – ${tp._fmt_price(mx_u)}</td>"
+                f"<td>{mn_m} – {mx_m} mln</td>"
+                f"<td>{html_lib.escape(item['liquidity'])}</td>"
+                f"<td>{html_lib.escape(item['dominant_fuel'])}</td></tr>"
+            )
+
+        br_rows = []
+        for b in mb.get("wave_1_immediate_priority", []):
+            pr = b["price_range_uzs_mln"]
+            br_rows.append(
+                f"<tr><td><strong>{html_lib.escape(b['brand'])}</strong></td>"
+                f"<td>{html_lib.escape(b['official_domain'])}</td>"
+                f"<td>{html_lib.escape(', '.join(b['models']))}</td>"
+                f"<td>{pr[0]} – {pr[1]} mln</td>"
+                f"<td>{html_lib.escape('/'.join(b['powertrains']))}</td></tr>"
+            )
+
+        fees = tf.get("statutory_fees_and_taxes_2026", {})
+        fuel = tf.get("fuel_and_charging_late_2026", {})
+        loans = tf.get("auto_loans_and_installments_2h_2026", {})
+        fin_pairs = [
+            ("GAI (ICE / EV-Hybrid)", f"{tp._fmt_price(fees['gai_initial_registration_ice']['uzs'])} / {tp._fmt_price(fees['gai_initial_registration_ev_hybrid']['uzs'])} UZS"),
+            ("OSAGO PKM #458 (Toshkent / Regions)", f"{tp._fmt_price(fees['osago_2026_pkm_458']['tashkent_and_region_limited_uzs'])} / {tp._fmt_price(fees['osago_2026_pkm_458']['other_regions_limited_uzs'])} UZS"),
+            ("Front Tinting (my.gov.uz -10%)", f"{tp._fmt_price(fees['front_side_tinting_my_gov_uz']['uzs'])} UZS (7.2 BHM)"),
+            ("EV Recycling Fee (<=3y / >3y import)", f"{tp._fmt_price(fees['ev_recycling_fee_pkm_52']['under_3_years']['uzs'])} / {tp._fmt_price(fees['ev_recycling_fee_pkm_52']['over_3_years']['uzs'])} UZS"),
+            ("AI-92 / Methane / Propane", f"{fuel['ai92_local_uzs_per_l'][0]}–{fuel['ai92_local_uzs_per_l'][1]} / {fuel['methane_cng_uzs_per_m3'][0]}–{fuel['methane_cng_uzs_per_m3'][1]} / {fuel['propane_lpg_uzs_per_l'][0]}–{fuel['propane_lpg_uzs_per_l'][1]} UZS"),
+            ("Home EV Electricity (PKM #243)", "650 -> 900 -> 1 100 -> 1 600 UZS/kWh"),
+        ]
+        for bk in loans.get("banks", []):
+            fin_pairs.append((f"Bank: {bk['bank']}", f"~{bk['avg_apr_pct']}% p.a."))
+        fin_rows = "".join(f"<tr><td><strong>{html_lib.escape(k)}</strong></td><td>{html_lib.escape(v)}</td></tr>" for k, v in fin_pairs)
+
+        road_rows = "".join(
+            f"<tr><td><span class='pill {'new' if r['priority']=='P0' else 'used'}'>{html_lib.escape(r['priority'])} #{r['rank']}</span></td>"
+            f"<td><strong>{html_lib.escape(r['feature'])}</strong></td>"
+            f"<td>{html_lib.escape(r['impact'])}</td></tr>"
+            for r in sr.get("top_15_prioritized_roadmap", [])
+        )
+
+        ld_dataset = json.dumps({
+            "@context": "https://schema.org",
+            "@type": "Dataset",
+            "name": title,
+            "description": desc,
+            "url": f"{SITE_BASE}{hl[lang]}",
+            "creator": {"@type": "Organization", "name": "kottabolla.uz", "url": SITE_BASE},
+            "dateModified": bm.get("meta", {}).get("updated_at", "2026-12-05"),
+        }, ensure_ascii=False)
+
+        content = f"""
+<section class="hero">
+  <p class="kicker">{html_lib.escape(kicker)}</p>
+  <h1>{html_lib.escape(h1)}</h1>
+  <p class="lead">{html_lib.escape(lead)}</p>
+  <div class="stats">
+    {''.join(f'<div class="stat"><div class="v">{html_lib.escape(v)}</div><div class="k">{html_lib.escape(k)}</div></div>' for v, k in kpi)}
+  </div>
+</section>
+
+<section class="card">
+  <h2>{html_lib.escape(sec[0])}</h2>
+  <div class="tablewrap"><table><thead><tr>{''.join(f'<th>{html_lib.escape(c)}</th>' for c in c_used)}</tr></thead><tbody>{''.join(used_rows)}</tbody></table></div>
+</section>
+
+<section class="card">
+  <h2>{html_lib.escape(sec[1])}</h2>
+  <div class="tablewrap"><table><thead><tr>{''.join(f'<th>{html_lib.escape(c)}</th>' for c in c_br)}</tr></thead><tbody>{''.join(br_rows)}</tbody></table></div>
+</section>
+
+<section class="card">
+  <h2>{html_lib.escape(sec[2])}</h2>
+  <div class="tablewrap"><table><thead><tr>{''.join(f'<th>{html_lib.escape(c)}</th>' for c in c_fin)}</tr></thead><tbody>{fin_rows}</tbody></table></div>
+</section>
+
+<section class="card">
+  <h2>{html_lib.escape(sec[3])}</h2>
+  <div class="tablewrap"><table><thead><tr>{''.join(f'<th>{html_lib.escape(c)}</th>' for c in c_road)}</tr></thead><tbody>{road_rows}</tbody></table></div>
+</section>
+"""
+        _write_page(site_dir, hl[lang], _html_shell(lang, title, desc, f"{SITE_BASE}{hl[lang]}", hl, content, [ld_dataset]), urls)
+
+
 def _apply_base_path(html_doc: str, base_path: str) -> str:
     bp = base_path.rstrip("/")
     if not bp:
@@ -437,15 +599,24 @@ def _build_morning_report(res: dict, report: dict, sync_info: dict = None) -> st
     for x in listings:
         by_src[x["source"]] = by_src.get(x["source"], 0) + 1
     src_line = ", ".join(f"`{k}`: {v}" for k, v in sorted(by_src.items()))
+    rates = (sync_info or {}).get("rates") or {}
+    rates_str = " · ".join(f"`{k}`: {v}" for k, v in rates.items()) if rates else f"`USD`: {report['usd_to_uzs']}"
+    skoka_meta = (sync_info or {}).get("skoka") or {}
+    skoka_str = f"{skoka_meta.get('source', 'n/a')} ({', '.join(skoka_meta.get('datasets', []))})" if skoka_meta else "n/a"
     lines = [
         "# Отчёт авторынка Узбекистана — kottabolla.uz",
         "",
         f"- **Обновлено (UTC)**: `{report['built_at']}`",
-        f"- **Курс USD → UZS**: `{tp._fmt_price(report['usd_to_uzs'])} сум`" + (f" ({sync_info.get('rate_source')})" if sync_info else ""),
+        f"- **Курсы ЦБ РУз (UZS)**: {rates_str}" + (f" ({sync_info.get('rate_source')})" if sync_info else ""),
+        f"- **Данные SKOKA (топливо/ЭЗС/ОСАГО)**: `{skoka_str}`",
         f"- **Всего очищенных объявлений**: **{report['listings_total']}** (`{report['listings_new']}` новых дилерских + `{report['listings_used']}` вторичка)",
         f"- **По источникам**: {src_line}",
         f"- **Отсеяно выбросов**: `{report['rejected_outliers']}` · **Удалено дублей**: `{report['duplicates_removed']}`",
-        f"- **Сгенерировано страниц**: **{report['html_site_urls']}** HTML (`{report['seo_mdx_pages']}` Astro MDX на 3 языках)",
+        f"- **Сгенерировано страниц**: **{report['html_site_urls']}** HTML (`{report['seo_mdx_pages']}` Astro MDX на 3 языках + хаб `/research/`)",
+        "",
+        "## Глубокое исследование авторынка Узбекистана 2026 (`research/`)",
+        "- Полный аналитический отчёт: `research/UZ_CAR_MARKET_RESEARCH_2026.md`",
+        "- Машиночитаемые JSON-датасеты для `kottabolla.uz`: `market_benchmarks_2026.json` (21 модель вторички + доли OEM), `missing_brands_candidates.json` (17 недостающих брендов Волны 1–3), `tco_and_finance_2026.json` (БРВ 440k, 9 банков, тарифы ПКМ №243/ОСАГО/ГБО), `seo_roadmap_2026.json` (аудит конкурентов и Топ-15 роста).",
         "",
         "## Индекс вторичного рынка (`used_market_index`)",
         "",
@@ -509,10 +680,11 @@ def build_all(snapshots_dir: Path, dist_dir: Path, usd_to_uzs: int = 12900, base
         )
         _write_page(site_dir, slug, _apply_base_path(html_doc, bp), urls)
 
-    # 3. Export homepages & directory hubs
+    # 3. Export homepages, directory hubs & 2026 research hub
     _build_home_and_hubs(site_dir, res, usd_to_uzs, urls)
+    _build_research_hub(site_dir, usd_to_uzs, urls, sync_info=sync_info)
     if bp:
-        # Apply base_path to homepages & hub pages written by _build_home_and_hubs
+        # Apply base_path to homepages & hub pages written by _build_home_and_hubs / _build_research_hub
         for hub_slug in set(urls) - {p["slug"] for p in res["seo_pages"]}:
             rel = hub_slug.strip("/")
             hf = (site_dir / rel / "index.html") if rel else (site_dir / "index.html")

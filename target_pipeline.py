@@ -3,6 +3,7 @@ import html as html_lib
 from html.parser import HTMLParser
 import json
 import re
+import statistics
 from pathlib import Path
 
 SITE_BASE = "https://kottabolla.uz"
@@ -397,6 +398,46 @@ def deduplicate_listings(listings):
         seen_fp.add(fp)
         unique.append(item)
     return unique, dups
+
+
+def build_used_market_index(listings):
+    """Aggregate secondary-market medians, mileage, fuel/region breakdowns, and depreciation vs new."""
+    new_prices = {}
+    used_groups = {}
+    for item in listings:
+        key = f"{item['brand']}-{item['model']}"
+        if item["condition"] == "new":
+            new_prices.setdefault(key, []).append(item["price_uzs"])
+        else:
+            used_groups.setdefault(key, []).append(item)
+
+    index = {}
+    for key, rows in sorted(used_groups.items()):
+        prices = sorted(r["price_uzs"] for r in rows)
+        med = int(round(statistics.median(prices)))
+        avg_km = int(round(sum(r["mileage_km"] for r in rows) / len(rows)))
+        dep = None
+        if key in new_prices:
+            new_med = statistics.median(new_prices[key])
+            dep = round((new_med - med) / new_med * 100.0, 1)
+        fuels = {}
+        regions = {}
+        for r in rows:
+            fuels[r["fuel_type"]] = fuels.get(r["fuel_type"], 0) + 1
+            regions[r["region"]] = regions.get(r["region"], 0) + 1
+        index[key] = {
+            "brand": rows[0]["brand"],
+            "model": rows[0]["model"],
+            "median_price_uzs": med,
+            "min_price_uzs": prices[0],
+            "max_price_uzs": prices[-1],
+            "sample_size": len(rows),
+            "avg_mileage_km": avg_km,
+            "depreciation_vs_new_pct": dep,
+            "fuel_breakdown": fuels,
+            "region_breakdown": regions,
+        }
+    return index
 
 
 def detect_availability(text: str) -> str:
@@ -905,10 +946,11 @@ def run_pipeline(snapshot_dir: str, usd_to_uzs: int = 12900) -> dict:
             outliers += out
 
     listings, dups = deduplicate_listings(listings)
+    used_index = build_used_market_index(listings)
     seo_pages = build_basic_trim_pages(listings)
     return {
         "listings": listings,
-        "used_market_index": {},
+        "used_market_index": used_index,
         "seo_pages": seo_pages,
         "rejected_outliers": outliers,
         "duplicates_removed": dups,

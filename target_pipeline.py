@@ -95,32 +95,38 @@ CYR_TO_LAT_TRIM = {
 
 OUTLIER_PRICE_WORDS = ("обмен", "договорн", "kelishil", "келишил", "торг без цены", "almash")
 
+_BRAND_PATS = [
+    (re.compile(rf"(?<![a-zа-яёўқғҳ]){re.escape(a)}(?![a-zа-яёўқғҳ])", re.I), c)
+    for a, c in sorted(BRAND_ALIASES.items(), key=lambda x: -len(x[0]))
+]
+_MODEL_PATS = [
+    (re.compile(rf"(?<![a-zа-яёўқғҳ0-9]){re.escape(a)}(?![a-zа-яёўқғҳ0-9])", re.I), c)
+    for a, c in MODEL_ALIASES
+]
+_POS_DROP_RE = re.compile(r"\b\d\s*позиц\w*\s+(?!(?:at|mt|cvt|dct)\b)(?=[a-z]{2,})", re.I)
+_YEAR_RE = re.compile(r"\b(20[12]\d)\b")
+_MILEAGE_K_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:тыс\.?|минг|ming)\s*(?:км|km)")
+_MILEAGE_P_RE = re.compile(r"(\d[\d\s]*\d|\d+)\s*(?:км|km)\b")
+_AD_CLASS_RE = re.compile(r"(?:^|\s)(?:[a-z0-9-]+-)?(?:card|elem|offer-row|listing-item)(?:\s|$)")
+_UZ_SPLIT_RE = re.compile(r"(\]\(/[^)]+\)|(?:https?://)?[A-Za-z0-9-]+\.uz(?:/[^\s)]*)?)")
+_UZ_TOK_RE = re.compile(r"[A-Za-z](?:[A-Za-z0-9'ʻ‘’ʼ`-]*[A-Za-z0-9])?(?:(?<=[oOgG])['ʻ‘’ʼ`])?")
+_UZ_SUF_RE = re.compile(r"^([A-Za-z0-9]+)(['ʻ‘’ʼ`-])([a-z'ʻ‘’ʼ`]+)$")
+
 
 def slugify(text: str) -> str:
-    s = str(text or "").lower().strip()
-    out = []
-    for ch in s:
-        out.append(CYR_TO_LAT_TRIM.get(ch, ch))
-    s = "".join(out)
-    s = re.sub(r"[^a-z0-9]+", "-", s)
-    return s.strip("-")
+    s = "".join(CYR_TO_LAT_TRIM.get(ch, ch) for ch in str(text or "").lower().strip())
+    return re.sub(r"[^a-z0-9]+", "-", s).strip("-")
 
 
 def normalize_trim(raw: str) -> str:
-    s = str(raw or "").strip()
-    s = re.sub(r"\bпозиц\w*\b", "pozitsiya", s, flags=re.I)
-    s = re.sub(r"\b20\d{2}\b", "", s)
-    s = re.sub(r"[,\—–|•]+", " ", s)
-    slug = slugify(s)
-    return slug or "base"
+    s = re.sub(r"\bпозиц\w*\b", "pozitsiya", str(raw or "").strip(), flags=re.I)
+    s = re.sub(r"\b20\d{2}\b|[,\—–|•]+", " ", s)
+    return slugify(s) or "base"
 
 
 def detect_region(text: str, default: str = "toshkent") -> str:
     low = str(text or "").lower()
-    for reg, keys in REGION_RULES:
-        if any(k in low for k in keys):
-            return reg
-    return default
+    return next((reg for reg, keys in REGION_RULES if any(k in low for k in keys)), default)
 
 
 def detect_fuel(text: str) -> str:
@@ -154,15 +160,13 @@ def parse_mileage(raw):
         return 0, False
     if isinstance(raw, (int, float)) and not isinstance(raw, bool):
         km = int(round(raw))
-        if 0 <= km <= MAX_MILEAGE_KM:
-            return km, False
-        return None, True
+        return (km, False) if 0 <= km <= MAX_MILEAGE_KM else (None, True)
     s = str(raw).lower()
-    m_k = re.search(r"(\d+(?:[.,]\d+)?)\s*(?:тыс\.?|минг|ming)\s*(?:км|km)", s)
+    m_k = _MILEAGE_K_RE.search(s)
     if m_k:
         km = int(round(float(m_k.group(1).replace(",", ".")) * 1000))
         return (km, False) if 0 <= km <= MAX_MILEAGE_KM else (None, True)
-    m_plain = re.search(r"(\d[\d\s]*\d|\d+)\s*(?:км|km)\b", s)
+    m_plain = _MILEAGE_P_RE.search(s)
     if m_plain:
         km = int(re.sub(r"\s+", "", m_plain.group(1)))
         return (km, False) if 0 <= km <= MAX_MILEAGE_KM else (None, True)
@@ -226,13 +230,9 @@ def _is_ad_container(node: _Node) -> bool:
     attrs = node.attrs
     if any(k in attrs for k in ("data-ad-id", "data-id", "data-uid", "data-key")):
         return True
-    testid = attrs.get("data-testid", "").lower()
-    if any(k in testid for k in ("ad-item", "ad-card", "listing-item")):
+    if any(k in attrs.get("data-testid", "").lower() for k in ("ad-item", "ad-card", "listing-item")):
         return True
-    cls = attrs.get("class", "").lower()
-    if re.search(r"(?:^|\s)(?:[a-z0-9]+-)?(?:card|elem|offer-row|listing-item)(?:\s|$)", cls):
-        return True
-    return False
+    return bool(_AD_CLASS_RE.search(attrs.get("class", "").lower()))
 
 
 def _detect_platform(text: str) -> str:
@@ -278,8 +278,8 @@ def parse_secondary_html(path: Path, usd_to_uzs: int):
             else:
                 if "city" in cls or "region" in cls or "loc" in cls:
                     city_text += " " + desc.text()
-                if not desc.children:
-                    meta_parts.append(desc.text())
+                if desc.text_parts:
+                    meta_parts.extend(desc.text_parts)
         if title_node is None or price_node is None:
             continue
 
@@ -303,7 +303,7 @@ def parse_secondary_html(path: Path, usd_to_uzs: int):
 
         year = extract_year(f"{title_txt} {meta_txt}", 2023)
         fuel = detect_fuel(f"{meta_txt} {title_txt}")
-        region = detect_region(city_text or meta_txt, "toshkent")
+        region = detect_region(card.attrs.get("data-city") or card.attrs.get("data-region") or city_text or meta_txt, "toshkent")
         credit = detect_credit(meta_txt)
         verified = detect_verified(meta_txt)
         ext_id = card.attrs.get("data-ad-id") or card.attrs.get("data-id") or card.attrs.get("data-uid") or card.attrs.get("data-key") or f"{source}-{idx}"
@@ -450,26 +450,12 @@ def parse_price(raw, usd_to_uzs: int = 12900, currency_hint: str = ""):
 def extract_brand_model_trim(title: str, brand_hint: str = "", model_hint: str = "", trim_hint: str = ""):
     """Extract canonical (brand, model, trim) from free text or structured fields."""
     full = f"{brand_hint} {model_hint} {title}".strip()
-    low = full.lower()
-
-    brand = None
-    if brand_hint:
-        brand = BRAND_ALIASES.get(brand_hint.strip().lower())
+    brand = BRAND_ALIASES.get(brand_hint.strip().lower()) if brand_hint else None
     if not brand:
-        for alias, canon in sorted(BRAND_ALIASES.items(), key=lambda x: -len(x[0])):
-            if re.search(rf"(?<![a-zа-яёўқғҳ]){re.escape(alias)}(?![a-zа-яёўқғҳ])", low):
-                brand = canon
-                break
+        brand = next((c for pat, c in _BRAND_PATS if pat.search(full)), None)
 
-    model = None
-    matched_model_span = None
-    target_for_model = (model_hint or full).lower()
-    for alias, canon in MODEL_ALIASES:
-        m = re.search(rf"(?<![a-zа-яёўқғҳ0-9]){re.escape(alias)}(?![a-zа-яёўқғҳ0-9])", target_for_model)
-        if m:
-            model = canon
-            matched_model_span = alias
-            break
+    target_model = model_hint or full
+    model = next((c for pat, c in _MODEL_PATS if pat.search(target_model)), None)
     if not model and model_hint:
         model = slugify(model_hint)
     if not brand and model in MODEL_DEFAULT_BRAND:
@@ -478,23 +464,18 @@ def extract_brand_model_trim(title: str, brand_hint: str = "", model_hint: str =
         return None, None, None
 
     if trim_hint:
-        trim = normalize_trim(trim_hint)
-    else:
-        # Derive trim by removing brand, model aliases, and year from title
-        rem = title
-        for alias in sorted(BRAND_ALIASES.keys(), key=lambda x: -len(x)):
-            rem = re.sub(rf"(?<![a-zа-яёўқғҳ]){re.escape(alias)}(?![a-zа-яёўқғҳ])", " ", rem, flags=re.I)
-        for alias, canon in MODEL_ALIASES:
-            if canon == model:
-                rem = re.sub(rf"(?<![a-zа-яёўқғҳ0-9]){re.escape(alias)}(?![a-zа-яёўқғҳ0-9])", " ", rem, flags=re.I)
-        # Drop redundant leading "4 позиция" only when followed by a named trim (not bare AT/MT)
-        rem = re.sub(r"\b\d\s*позиц\w*\s+(?!(?:at|mt|cvt|dct)\b)(?=[a-z]{2,})", "", rem, flags=re.I)
-        trim = normalize_trim(rem)
-    return brand, model, trim
+        return brand, model, normalize_trim(trim_hint)
+    rem = title
+    for pat, _ in _BRAND_PATS:
+        rem = pat.sub(" ", rem)
+    for pat, c in _MODEL_PATS:
+        if c == model:
+            rem = pat.sub(" ", rem)
+    return brand, model, normalize_trim(_POS_DROP_RE.sub("", rem))
 
 
 def extract_year(text: str, default: int = 2026) -> int:
-    m = re.search(r"\b(20[12]\d)\b", str(text or ""))
+    m = _YEAR_RE.search(str(text or ""))
     return int(m.group(1)) if m else default
 
 
@@ -554,7 +535,7 @@ def parse_dealer_html(path: Path, usd_to_uzs: int):
     for node in dom.root.iter_descendants():
         a = node.attrs
         if "data-brand" in a and "data-price" in a:
-            brand, model, trim = extract_brand_model_trim("", a.get("brand", a.get("data-brand", "")), a.get("data-model", ""), a.get("data-trim", ""))
+            brand, model, trim = extract_brand_model_trim("", a.get("data-brand", ""), a.get("data-model", ""), a.get("data-trim", ""))
             if not brand:
                 continue
             p_uzs, curr, is_out = parse_price(a.get("data-price"), usd_to_uzs, a.get("data-currency", "UZS"))
@@ -811,29 +792,22 @@ def _convert_uz_token(tok: str) -> str:
 
 def uz_lat_to_cyr(text: str) -> str:
     """Transliterate Uzbek Latin to Uzbek Cyrillic while preserving URLs, markdown links, and brand tokens."""
-    # Protect markdown link destinations (/...) and domains
-    parts = re.split(r"(\]\(/[^)]+\)|(?:https?://)?[A-Za-z0-9-]+\.uz(?:/[^\s)]*)?)", text)
     res = []
-    for idx, part in enumerate(parts):
+    for idx, part in enumerate(_UZ_SPLIT_RE.split(text)):
         if idx % 2 == 1:
-            if part.startswith("](/"):
-                res.append("](/kr" + part[2:])
-            else:
-                res.append(part)
+            res.append("](/kr" + part[2:] if part.startswith("](/") else part)
             continue
 
         def _repl(m):
             tok = m.group(0)
-            lw = tok.lower()
-            if lw in _PROTECT_TOKENS or sum(1 for ch in tok if "A" <= ch <= "Z") >= 2:
+            if tok.lower() in _PROTECT_TOKENS or sum(1 for ch in tok if "A" <= ch <= "Z") >= 2:
                 return tok
-            # Handle suffix on protected root like Cobalt'dan or BYD-ning
-            sm = re.match(r"^([A-Za-z0-9]+)(['ʻ‘’ʼ`-])([a-z'ʻ‘’ʼ`]+)$", tok)
+            sm = _UZ_SUF_RE.match(tok)
             if sm and (sm.group(1).lower() in _PROTECT_TOKENS or sum(1 for ch in sm.group(1) if "A" <= ch <= "Z") >= 2):
                 return sm.group(1) + sm.group(2) + _convert_uz_token(sm.group(3))
             return _convert_uz_token(tok)
 
-        res.append(re.sub(r"[A-Za-z](?:[A-Za-z0-9'ʻ‘’ʼ`-]*[A-Za-z0-9])?(?:(?<=[oOgG])['ʻ‘’ʼ`])?", _repl, part))
+        res.append(_UZ_TOK_RE.sub(_repl, part))
     return "".join(res)
 
 
@@ -1262,13 +1236,13 @@ def build_compare_pages(listings, used_index, usd_to_uzs: int):
             "fuels": sorted(info["fuels"]), "credit": info["credit"],
         })
 
-    # Find sensible rival pairs (price ratio <= 1.45, prioritizing closest price rivals)
+    # Find sensible rival pairs (price ratio <= 1.50, prioritizing closest price rivals)
     cand_pairs = []
     for i in range(len(summaries)):
         for j in range(i + 1, len(summaries)):
             a, b = summaries[i], summaries[j]
             ratio = max(a["ref_price"], b["ref_price"]) / max(1, min(a["ref_price"], b["ref_price"]))
-            if ratio <= 1.45:
+            if ratio <= 1.50:
                 cand_pairs.append((ratio, a, b))
     cand_pairs.sort(key=lambda x: (x[0], x[1]["id"], x[2]["id"]))
 
@@ -1447,7 +1421,7 @@ PRICE_TIERS = [
     },
     {
         "slug_part": "400-mln-gacha",
-        "lo": 300_000_001, "hi": 700_000_000,
+        "lo": 300_000_001, "hi": MAX_PRICE_UZS,
         "uz_label": "300 mln so'mdan yuqori", "ru_label": "от 300 млн сум и выше",
         "uz_focus": "Oila uchun keng krossoverlar, 7 o'rinli modelllar va uzoq masofali DM-i gibridlar toifasi: bu yerda qulaylik, xavfsizlik tizimlari va trassadagi barqarorlik birinchi o'ringa chiqadi.",
         "ru_focus": "Класс просторных семейных кроссоверов, бизнес-седанов и дальнобойных подключаемых гибридов: на первый план выходят комфорт салона, динамика на трассе и оснащение безопасности.",

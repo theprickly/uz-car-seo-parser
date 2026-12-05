@@ -1,4 +1,5 @@
 """Uzbekistan New + Secondary Car Market Parser & Programmatic SEO Generator (kottabolla.uz)."""
+from functools import lru_cache
 import html as html_lib
 from html.parser import HTMLParser
 import json
@@ -361,33 +362,17 @@ def parse_price(raw, usd_to_uzs: int = 12900, currency_hint: str = ""):
     if not m:
         return None, None, True
     num_str = m.group(1).replace(" ", "")
-    if is_mln:
-        num_str = num_str.replace(",", ".")
-        try:
-            val = float(num_str)
-        except ValueError:
-            return None, None, True
-        uzs = int(round(val * 1_000_000))
-        curr = "UZS"
-    elif is_usd:
-        num_str = num_str.replace(",", "").replace(".", "")
-        try:
-            val = int(num_str)
-        except ValueError:
-            return None, None, True
-        uzs = int(round(val * usd_to_uzs))
-        curr = "USD"
-    else:
-        num_str = num_str.replace(",", "").replace(".", "")
-        try:
-            uzs = int(num_str)
-        except ValueError:
-            return None, None, True
-        curr = "UZS"
+    try:
+        if is_mln:
+            uzs, curr = int(round(float(num_str.replace(",", ".")) * 1_000_000)), "UZS"
+        elif is_usd:
+            uzs, curr = int(round(int(num_str.replace(",", "").replace(".", "")) * usd_to_uzs)), "USD"
+        else:
+            uzs, curr = int(num_str.replace(",", "").replace(".", "")), "UZS"
+    except ValueError:
+        return None, None, True
 
-    if MIN_PRICE_UZS <= uzs <= MAX_PRICE_UZS:
-        return uzs, curr, False
-    return None, curr, True
+    return (uzs, curr, False) if MIN_PRICE_UZS <= uzs <= MAX_PRICE_UZS else (None, curr, True)
 
 
 def extract_brand_model_trim(title: str, brand_hint: str = "", model_hint: str = "", trim_hint: str = ""):
@@ -601,8 +586,8 @@ def parse_json_snapshot(path: Path, usd_to_uzs: int):
     records = _find_json_records(data)
     if not records:
         return [], 0
-    top_city = data.get("city") or (data.get("catalog", {}).get("region") if isinstance(data.get("catalog"), dict) else "") or "Toshkent"
-    top_curr = str(data.get("currency", "UZS"))
+    top_city = data.get("city") or next((v.get("region") or v.get("city") for v in data.values() if isinstance(v, dict) and (v.get("region") or v.get("city"))), "Toshkent")
+    top_curr = str(data.get("currency") or next((v.get("currency") for v in data.values() if isinstance(v, dict) and v.get("currency")), "UZS"))
     is_dealer = (source == "official_dealer")
 
     listings = []
@@ -668,15 +653,11 @@ def _display_model(model: str) -> str:
     return special.get(model, model.replace("-", " ").title())
 
 
+_UPPER_TRIMS = {"at", "mt", "cvt", "dct", "ev", "phev", "awd", "dlx", "ls", "ltz", "gx", "dmi", "dm", "1ls", "3lt", "4lt", "d2"}
+
+
 def _display_trim(trim: str) -> str:
-    tokens = []
-    for tok in trim.split("-"):
-        if tok in ("at", "mt", "cvt", "dct", "ev", "phev", "awd", "dlx", "ls", "ltz", "gx", "dmi", "dm", "1ls", "3lt", "4lt", "d2"):
-            tokens.append(tok.upper())
-        elif tok == "i":
-            tokens.append("i")
-        else:
-            tokens.append(tok.capitalize())
+    tokens = [t.upper() if t in _UPPER_TRIMS else ("i" if t == "i" else t.capitalize()) for t in trim.split("-")]
     return " ".join(tokens).replace("DM i", "DM-i")
 
 
@@ -703,41 +684,24 @@ _PROTECT_TOKENS = {
 }
 
 
+@lru_cache(maxsize=4096)
 def _convert_uz_token(tok: str) -> str:
     lw = tok.lower()
     for lat, cyr in _UZ_LOAN:
         if lw.startswith(lat):
             head = cyr[0].upper() + cyr[1:] if tok[0] != lw[0] else cyr
             return head + _convert_uz_token(tok[len(lat):])
-    out = []
-    i = 0
-    n = len(tok)
+    out, i, n = [], 0, len(tok)
+    digraphs = {"sh": "ш", "ch": "ч", "yu": "ю", "ya": "я", "ye": "е"}
     while i < n:
-        c = lw[i]
-        nxt = lw[i + 1] if i + 1 < n else ""
-        is_up = tok[i] != c
+        c, nxt, is_up = lw[i], lw[i + 1] if i + 1 < n else "", tok[i] != lw[i]
         skip = 0
         if c in ("o", "g") and nxt and nxt in _APOS:
-            piece = "ў" if c == "o" else "ғ"
-            skip = 1
-        elif c == "s" and nxt == "h":
-            piece = "ш"
-            skip = 1
-        elif c == "c" and nxt == "h":
-            piece = "ч"
-            skip = 1
+            piece, skip = ("ў" if c == "o" else "ғ"), 1
+        elif (c + nxt) in digraphs:
+            piece, skip = digraphs[c + nxt], 1
         elif c == "y" and nxt == "o" and (i + 2 >= n or lw[i + 2] not in _APOS):
-            piece = "ё"
-            skip = 1
-        elif c == "y" and nxt == "u":
-            piece = "ю"
-            skip = 1
-        elif c == "y" and nxt == "a":
-            piece = "я"
-            skip = 1
-        elif c == "y" and nxt == "e":
-            piece = "е"
-            skip = 1
+            piece, skip = "ё", 1
         elif c == "e":
             piece = "э" if i == 0 else "е"
         elif c in _APOS:
@@ -749,24 +713,24 @@ def _convert_uz_token(tok: str) -> str:
     return "".join(out)
 
 
+@lru_cache(maxsize=4096)
+def _translit_word(tok: str) -> str:
+    if tok.lower() in _PROTECT_TOKENS or sum(1 for ch in tok if "A" <= ch <= "Z") >= 2:
+        return tok
+    sm = _UZ_SUF_RE.match(tok)
+    if sm and (sm.group(1).lower() in _PROTECT_TOKENS or sum(1 for ch in sm.group(1) if "A" <= ch <= "Z") >= 2):
+        return sm.group(1) + sm.group(2) + _convert_uz_token(sm.group(3))
+    return _convert_uz_token(tok)
+
+
 def uz_lat_to_cyr(text: str) -> str:
     """Transliterate Uzbek Latin to Uzbek Cyrillic while preserving URLs, markdown links, and brand tokens."""
     res = []
     for idx, part in enumerate(_UZ_SPLIT_RE.split(text)):
         if idx % 2 == 1:
             res.append("](/kr" + part[2:] if part.startswith("](/") else part)
-            continue
-
-        def _repl(m):
-            tok = m.group(0)
-            if tok.lower() in _PROTECT_TOKENS or sum(1 for ch in tok if "A" <= ch <= "Z") >= 2:
-                return tok
-            sm = _UZ_SUF_RE.match(tok)
-            if sm and (sm.group(1).lower() in _PROTECT_TOKENS or sum(1 for ch in sm.group(1) if "A" <= ch <= "Z") >= 2):
-                return sm.group(1) + sm.group(2) + _convert_uz_token(sm.group(3))
-            return _convert_uz_token(tok)
-
-        res.append(_UZ_TOK_RE.sub(_repl, part))
+        else:
+            res.append(_UZ_TOK_RE.sub(lambda m: _translit_word(m.group(0)), part))
     return "".join(res)
 
 

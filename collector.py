@@ -182,9 +182,15 @@ def fetch_live_secondary(snapshots_dir: Path, olx_pages: int = 4) -> dict:
                 break
 
     for slug, url in (
-        ("main", "https://avtoelon.uz/avto/"),
-        ("chevrolet", "https://avtoelon.uz/avto/chevrolet/"),
-        ("byd", "https://avtoelon.uz/avto/byd/"),
+        ("legkovye_p1", "https://avtoelon.uz/avto/legkovye/"),
+        ("legkovye_p2", "https://avtoelon.uz/avto/legkovye/?page=2"),
+        ("legkovye_p3", "https://avtoelon.uz/avto/legkovye/?page=3"),
+        ("chevrolet", "https://avtoelon.uz/avto/legkovye/chevrolet/"),
+        ("byd", "https://avtoelon.uz/avto/legkovye/byd/"),
+        ("kia", "https://avtoelon.uz/avto/legkovye/kia/"),
+        ("hyundai", "https://avtoelon.uz/avto/legkovye/hyundai/"),
+        ("chery", "https://avtoelon.uz/avto/legkovye/chery/"),
+        ("haval", "https://avtoelon.uz/avto/legkovye/haval/"),
     ):
         try:
             raw_html = _http_get(url, timeout=15)
@@ -194,9 +200,11 @@ def fetch_live_secondary(snapshots_dir: Path, olx_pages: int = 4) -> dict:
                 stats["avtoelon_files"] += 1
             else:
                 stats["errors"].append(f"avtoelon_{slug}: blocked/captcha detected, skipped cleanly")
-            time.sleep(0.35)
+            time.sleep(0.4)
         except Exception as exc:
             stats["errors"].append(f"avtoelon_{slug}: {exc}")
+            if "403" in str(exc) or "429" in str(exc):
+                break
 
     # Atomic replace of secondary snapshots only when live data was genuinely fetched
     if collected_live:

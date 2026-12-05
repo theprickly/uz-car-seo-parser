@@ -112,7 +112,7 @@ _POS_DROP_RE = re.compile(r"\b\d\s*позиц\w*\s+(?!(?:at|mt|cvt|dct)\b)(?=[a-
 _YEAR_RE = re.compile(r"\b(20[12]\d)\b")
 _MILEAGE_K_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:тыс\.?|минг|ming)\s*(?:км|km)")
 _MILEAGE_P_RE = re.compile(r"(\d[\d\s]*\d|\d+)\s*(?:км|km)\b")
-_AD_CLASS_RE = re.compile(r"(?:^|\s)(?:[a-z0-9-]+-)?(?:card|elem|offer-row|listing-item)(?:\s|$)")
+_AD_CLASS_RE = re.compile(r"(?:^|\s)(?:[a-z0-9-]+-)?(?:card|elem|offer-row|listing-item|list-item)(?:\s|$)")
 _UZ_SPLIT_RE = re.compile(r"(\]\(/[^)]+\)|(?:https?://)?[A-Za-z0-9-]+\.uz(?:/[^\s)]*)?)")
 _UZ_TOK_RE = re.compile(r"[A-Za-z](?:[A-Za-z0-9'ʻ‘’ʼ`-]*[A-Za-z0-9])?(?:(?<=[oOgG])['ʻ‘’ʼ`])?")
 _UZ_SUF_RE = re.compile(r"^([A-Za-z0-9]+)(['ʻ‘’ʼ`-])([a-z'ʻ‘’ʼ`]+)$")

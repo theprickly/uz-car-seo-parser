@@ -747,133 +747,358 @@ def parse_dealer_json(path: Path, usd_to_uzs: int):
 
 
 def _fmt_price(val: int) -> str:
-    return f"{val:,}".replace(",", " ")
+    return f"{int(round(val)):,}".replace(",", " ")
 
 
-def build_basic_trim_pages(listings):
+def _fmt_mln(val: int) -> str:
+    return f"{val / 1_000_000:.1f}"
+
+
+def _display_brand(brand: str) -> str:
+    return {"byd": "BYD", "mg": "MG", "kia": "Kia", "li": "Li Auto"}.get(brand, brand.title())
+
+
+def _display_model(model: str) -> str:
+    special = {
+        "song-plus": "Song Plus DM-i", "song-pro": "Song Pro", "yuan-up": "Yuan Up",
+        "seal-6": "Seal 6", "e2": "e2", "k5": "K5", "cs55-plus": "CS55 Plus",
+        "tiggo-7-pro": "Tiggo 7 Pro", "equinox-phev": "Equinox PHEV", "c10": "C10",
+    }
+    return special.get(model, model.replace("-", " ").title())
+
+
+def _display_trim(trim: str) -> str:
+    tokens = []
+    for tok in trim.split("-"):
+        if tok in ("at", "mt", "cvt", "dct", "ev", "phev", "awd", "dlx", "ls", "ltz", "gx", "dmi", "dm", "1ls", "3lt", "4lt", "d2"):
+            tokens.append(tok.upper())
+        elif tok == "i":
+            tokens.append("i")
+        else:
+            tokens.append(tok.capitalize())
+    return " ".join(tokens).replace("DM i", "DM-i")
+
+
+_UZ_MAP = {
+    "a": "а", "b": "б", "d": "д", "f": "ф", "g": "г", "h": "ҳ", "i": "и", "j": "ж", "k": "к", "l": "л",
+    "m": "м", "n": "н", "o": "о", "p": "п", "q": "қ", "r": "р", "s": "с", "t": "т", "u": "у", "v": "в",
+    "x": "х", "y": "й", "z": "з", "c": "с", "w": "в",
+}
+_APOS = "'ʻ‘’ʼ`"
+_UZ_LOAN = [
+    ("komplektatsiya", "комплектация"), ("konditsioner", "кондиционер"), ("stansiya", "станция"),
+    ("budjet", "бюджет"), ("reyting", "рейтинг"), ("klirens", "клиренс"), ("izolyatsiya", "изоляция"),
+    ("oktyabr", "октябрь"), ("noyabr", "ноябрь"), ("dekabr", "декабрь"), ("sentabr", "сентябрь"),
+]
+_PROTECT_TOKENS = {
+    "chevrolet", "cobalt", "onix", "tracker", "gentra", "lacetti", "damas", "captiva", "equinox", "malibu",
+    "byd", "chazor", "song", "plus", "pro", "yuan", "up", "seagull", "seal", "e2", "kia", "sonet", "k5",
+    "sportage", "chery", "tiggo", "haval", "jolion", "hyundai", "elantra", "tucson", "accent", "changan",
+    "cs55", "geely", "coolray", "leapmotor", "c10", "toyota", "camry", "uzauto", "motors", "olx", "uzum",
+    "avto", "avtoelon", "kottabolla", "adm", "jizzakh", "vs", "gx", "style", "midnight", "premier", "turbo",
+    "classic", "prestige", "luxe", "luxury", "comfort", "flagship", "champion", "flying", "edition", "active",
+    "travel", "activ", "high", "tech", "elegant", "dlx", "ltz", "ls", "at", "mt", "cvt", "dct", "ev", "phev",
+    "dm", "dmi", "awd", "usd", "uzs", "km",
+}
+
+
+def _convert_uz_token(tok: str) -> str:
+    lw = tok.lower()
+    for lat, cyr in _UZ_LOAN:
+        if lw.startswith(lat):
+            head = cyr[0].upper() + cyr[1:] if tok[0] != lw[0] else cyr
+            return head + _convert_uz_token(tok[len(lat):])
+    out = []
+    i = 0
+    n = len(tok)
+    while i < n:
+        c = lw[i]
+        nxt = lw[i + 1] if i + 1 < n else ""
+        is_up = tok[i] != c
+        skip = 0
+        if c in ("o", "g") and nxt and nxt in _APOS:
+            piece = "ў" if c == "o" else "ғ"
+            skip = 1
+        elif c == "s" and nxt == "h":
+            piece = "ш"
+            skip = 1
+        elif c == "c" and nxt == "h":
+            piece = "ч"
+            skip = 1
+        elif c == "y" and nxt == "o" and (i + 2 >= n or lw[i + 2] not in _APOS):
+            piece = "ё"
+            skip = 1
+        elif c == "y" and nxt == "u":
+            piece = "ю"
+            skip = 1
+        elif c == "y" and nxt == "a":
+            piece = "я"
+            skip = 1
+        elif c == "y" and nxt == "e":
+            piece = "е"
+            skip = 1
+        elif c == "e":
+            piece = "э" if i == 0 else "е"
+        elif c in _APOS:
+            piece = "ъ"
+        else:
+            piece = _UZ_MAP.get(c, tok[i])
+        out.append(piece.upper() if is_up else piece)
+        i += 1 + skip
+    return "".join(out)
+
+
+def uz_lat_to_cyr(text: str) -> str:
+    """Transliterate Uzbek Latin to Uzbek Cyrillic while preserving URLs, markdown links, and brand tokens."""
+    # Protect markdown link destinations (/...) and domains
+    parts = re.split(r"(\]\(/[^)]+\)|(?:https?://)?[A-Za-z0-9-]+\.uz(?:/[^\s)]*)?)", text)
+    res = []
+    for idx, part in enumerate(parts):
+        if idx % 2 == 1:
+            if part.startswith("](/"):
+                res.append("](/kr" + part[2:])
+            else:
+                res.append(part)
+            continue
+
+        def _repl(m):
+            tok = m.group(0)
+            lw = tok.lower()
+            if lw in _PROTECT_TOKENS or sum(1 for ch in tok if "A" <= ch <= "Z") >= 2:
+                return tok
+            # Handle suffix on protected root like Cobalt'dan or BYD-ning
+            sm = re.match(r"^([A-Za-z0-9]+)(['ʻ‘’ʼ`-])([a-z'ʻ‘’ʼ`]+)$", tok)
+            if sm and (sm.group(1).lower() in _PROTECT_TOKENS or sum(1 for ch in sm.group(1) if "A" <= ch <= "Z") >= 2):
+                return sm.group(1) + sm.group(2) + _convert_uz_token(sm.group(3))
+            return _convert_uz_token(tok)
+
+        res.append(re.sub(r"[A-Za-z](?:[A-Za-z0-9'ʻ‘’ʼ`-]*[A-Za-z0-9])?(?:(?<=[oOgG])['ʻ‘’ʼ`])?", _repl, part))
+    return "".join(res)
+
+
+def _render_mdx(slug, lang, page_type, title, h1, desc, hreflang, body, jsonld, extra_fm=None):
+    lines = [
+        "---",
+        f'title: "{title.replace(chr(34), chr(39))}"',
+        f'h1: "{h1.replace(chr(34), chr(39))}"',
+        f'description: "{desc.replace(chr(34), chr(39))}"',
+        f'lang: "{lang}"',
+        f'slug: "{slug}"',
+        f'pageType: "{page_type}"',
+        f'canonical: "{SITE_BASE}{slug}"',
+        f'updatedAt: "{UPDATED_AT}"',
+    ]
+    if extra_fm:
+        for k, v in extra_fm.items():
+            if isinstance(v, list):
+                lines.append(f"{k}:")
+                for elem in v:
+                    lines.append(f'  - "{elem}"')
+            elif isinstance(v, (int, float)):
+                lines.append(f"{k}: {v}")
+            else:
+                lines.append(f'{k}: "{v}"')
+    lines.extend([
+        "hreflang:",
+        f'  uz: "{hreflang["uz"]}"',
+        f'  kr: "{hreflang["kr"]}"',
+        f'  ru: "{hreflang["ru"]}"',
+        "---",
+        "",
+        body.strip(),
+        "",
+        '<script type="application/ld+json">',
+        json.dumps(jsonld, ensure_ascii=False),
+        "</script>",
+        "",
+    ])
+    return "\n".join(lines)
+
+
+FUEL_LABELS = {
+    "petrol": ("benzin", "бензиновый двигатель", "AI-92/95 yoqilg'isi hamma viloyatlarda mavjud, metan o'rnatish masalasi esa motor konstruksiyasiga bog'liq."),
+    "methane": ("metan (gaz-benzin)", "газ-бензин (метан)", "AGTKSh tarmog'i butun O'zbekiston bo'ylab keng bo'lgani uchun har 100 km yo'l xarajati keskin kamayadi."),
+    "propane": ("propan", "газ-бензин (пропан)", "Propan balloni yukxonadan kamroq joy oladi va uzoq trassa safarlarida qulayroq zaxira beradi."),
+    "hybrid": ("gibrid (DM-i / PHEV)", "подключаемый гибрид", "Toshkent tirbandliklarida elektrda yurib yoqilg'i tejaydi, viloyat safarlarida esa quvvatlash stansiyasiga qaram bo'lmaydi."),
+    "ev": ("elektromobil (EV)", "электромобиль", "Uyda quvvatlanganda eng arzon kilometr xarajatini beradi, biroq yozgi +45 °C issiqda konditsioner bilan zaxira masofasi qisqaradi."),
+}
+
+FUEL_RU_NOTE = {
+    "petrol": "Бензиновый мотор не привязан к сети зарядок и стабильно работает в областных поездках, а выбор между АИ-92 и АИ-95 зависит от наличия турбонаддува.",
+    "methane": "Метановое оборудование снижает расходы на пробег в 2–2.5 раза на плотной сети АГНКС по всей стране.",
+    "propane": "Пропан сохраняет больший полезный объём багажника и удобен на межгородских маршрутах без очередей на АГНКС.",
+    "hybrid": "Гибридная схема объединяет экономичную езду в пробках Ташкента с полной автономностью на трассах между областями.",
+    "ev": "Электропривод даёт минимальную стоимость километра при домашней зарядке, но в летнюю жару до +45 °C и за пределами столицы запас хода нужно планировать заранее.",
+}
+
+REGION_LABELS = {
+    "toshkent": ("Toshkent", "Ташкент", "Toshkentda"),
+    "samarqand": ("Samarqand", "Самарканд", "Samarqandda"),
+    "buxoro": ("Buxoro", "Бухара", "Buxoroda"),
+    "fargona-vodiysi": ("Farg'ona vodiysi", "Ферганская долина", "Farg'ona vodiysida"),
+    "qarshi": ("Qarshi", "Карши", "Qarshida"),
+    "nukus": ("Nukus", "Нукус", "Nukusda"),
+    "termiz": ("Termiz", "Термез", "Termizda"),
+}
+
+
+def build_trim_pages(listings, used_index, usd_to_uzs: int):
+    """Generate distinct, data-backed trilingual Astro MDX pages for new dealer trims."""
     pages = []
     seen = set()
-    for item in listings:
-        if item["condition"] != "new" or item["availability"] != "in_stock":
-            continue
+    new_items = [x for x in listings if x["condition"] == "new"]
+    by_model_prices = {}
+    for x in new_items:
+        by_model_prices.setdefault(f"{x['brand']}-{x['model']}", []).append(x["price_uzs"])
+
+    for idx, item in enumerate(new_items):
         key = (item["brand"], item["model"], item["trim"])
-        if key in seen or len(seen) >= 4:
+        if key in seen:
             continue
         seen.add(key)
-        base_slug = f"/avto/{item['brand']}-{item['model']}-{item['trim']}/"
-        hreflang = {"uz": base_slug, "kr": f"/kr{base_slug}", "ru": f"/ru{base_slug}"}
-        b_disp = item["brand"].upper() if item["brand"] == "byd" else item["brand"].title()
-        m_disp = item["model"].replace("-", " ").title()
-        t_disp = item["trim"].replace("-", " ").upper()
-        p_str = _fmt_price(item["price_uzs"])
         model_id = f"{item['brand']}-{item['model']}"
+        base_slug = f"/avto/{model_id}-{item['trim']}/"
+        hreflang = {"uz": base_slug, "kr": f"/kr{base_slug}", "ru": f"/ru{base_slug}"}
 
-        specs = {
-            "uz": (
-                f"{b_disp} {m_disp} {t_disp} {item['year']} — O'zbekistondagi narxi va xususiyatlari",
-                f"{b_disp} {m_disp} {t_disp} ({item['year']}) rasmiy narxi va tahlili",
-                f"O'zbekistonda {b_disp} {m_disp} {t_disp} {item['year']} rasmiy diler narxi {p_str} so'm. Xarajatlar, kredit shartlari va raqobatchilar bilan taqqoslash.",
-                f"""# {b_disp} {m_disp} {t_disp} ({item['year']})
+        b_disp = _display_brand(item["brand"])
+        m_disp = _display_model(item["model"])
+        t_disp = _display_trim(item["trim"])
+        p_uzs = item["price_uzs"]
+        p_str = _fmt_price(p_uzs)
+        p_usd = _fmt_price(int(round(p_uzs / usd_to_uzs)))
+        f_uz, f_ru, f_note_uz = FUEL_LABELS[item["fuel_type"]]
+        f_note_ru = FUEL_RU_NOTE[item["fuel_type"]]
+        reg_uz, reg_ru, _ = REGION_LABELS.get(item["region"], ("Toshkent", "Ташкент", "Toshkentda"))
 
-O'zbekiston bozorida rasmiy diler orqali sotilayotgan {b_disp} {m_disp} {t_disp} komplektatsiyasi {item['year']}-yil holatiga ko'ra {p_str} so'm narxda taklif etilmoqda. Ushbu sahifa xaridorlarga ortiqcha reklama va bo'rttirilgan va'dalarsiz aniq raqamlar asosida qaror qabul qilishda yordam beradi.
+        # Compute sibling price context and secondary-market resale context
+        siblings = sorted(by_model_prices.get(model_id, [p_uzs]))
+        is_entry = (p_uzs == siblings[0])
+        tier_pos_uz = "boshlang'ich kirish versiyasi" if is_entry else f"yuqori komplektatsiya (bazadan {_fmt_price(p_uzs - siblings[0])} so'm qimmatroq)"
+        tier_pos_ru = "базовое исполнение линейки" if is_entry else f"старшая комплектация (на {_fmt_price(p_uzs - siblings[0])} сум дороже стартовой)"
 
-## Narx va sotuv shartlari
+        stock_uz = "diler omborida mavjud" if item["availability"] == "in_stock" else "oldindan buyurtma asosida keltiriladi"
+        stock_ru = "есть в наличии у дилеров" if item["availability"] == "in_stock" else "поставляется по предзаказу"
+        credit_uz = "Rasmiy avtokredit va bo'lib to'lash dasturlari amal qiladi." if item["credit_available"] else "Ushbu versiya asosan naqd yoki bank o'tkazmasi orqali rasmiylashtiriladi."
+        credit_ru = "Доступны официальные программы автокредита и рассрочки." if item["credit_available"] else "Оформление преимущественно за наличный расчёт или банковский перевод."
 
-Rasmiy dilerlik markazlarida mazkur avtomobil Toshkent va viloyatlarda yetkazib beriladi. Yoqilg'i turi bo'yicha model {item['fuel_type']} tizimiga ega bo'lib, kundalik shahar tirbandliklari va viloyatlararo safarlarda xarajatni oldindan hisoblash muhim ahamiyatga ega.
+        u_stat = used_index.get(model_id)
+        if u_stat:
+            u_med_str = _fmt_price(u_stat["median_price_uzs"])
+            dep = u_stat["depreciation_vs_new_pct"]
+            dep_uz = f"Ikkinchi bozorda ({u_stat['sample_size']} ta tekshirilgan e'lon asosida) {b_disp} {m_disp} median narxi {u_med_str} so'm, o'rtacha yurgan masofasi { _fmt_price(u_stat['avg_mileage_km']) } km. Yangi diler narxiga nisbatan qiymat yo'qotish {dep}% ni tashkil etadi — bu qayta sotishdagi real likvidlik ko'rsatkichidir."
+            dep_ru = f"На вторичном рынке ({u_stat['sample_size']} очищенных объявлений) медианная цена {b_disp} {m_disp} держится на уровне {u_med_str} сум при среднем пробеге {_fmt_price(u_stat['avg_mileage_km'])} км. Потеря стоимости относительно нового авто составляет {dep}%, что напрямую отражает ликвидность модели при перепродаже."
+            used_link_uz = f"- Ikkilamchi bozor tahlili: [{b_disp} {m_disp} minilgan narxlari](/bozor/{model_id}/)"
+            used_link_ru = f"- Вторичный рынок: [Медианные цены на б/у {b_disp} {m_disp}](/ru/bozor/{model_id}/)"
+        else:
+            dep_uz = f"{b_disp} {m_disp} hozircha ikkilamchi bozorda kam uchraydigan yangi avlod taklifidir, shuning uchun xarid oldidan rasmiy servis va ehtiyot qismlar yetkazib berish muddatini aniqlashtirish foydali."
+            dep_ru = f"{b_disp} {m_disp} пока редко встречается на вторичном рынке Узбекистана, поэтому до сделки важно уточнить сроки поставки кузовных деталей и регламент ТО у дилера."
+            used_link_uz = f"- Hududiy dilerlar va bozor: [{reg_uz} avtobozori](/hudud/{item['region']}/)"
+            used_link_ru = f"- Региональный обзор: [Рынок автомобилей — {reg_ru}](/ru/hudud/{item['region']}/)"
 
-## Kimlar uchun mos keladi
+        # Pick task slug dynamically based on price & fuel for natural variety
+        if p_uzs <= 200_000_000:
+            task_slug, task_uz, task_ru = "taksi", "Taksi va byudjet kundalik qatnov", "Такси и бюджетные поездки"
+        elif item["fuel_type"] in ("hybrid", "ev"):
+            task_slug, task_uz, task_ru = "shahar", "Shahar tirbandliklari va tejamkor qatnov", "Городские пробки и экономия топлива"
+        else:
+            task_slug, task_uz, task_ru = "oila", "Oila va viloyatlararo safarlar", "Семья и межобластные поездки"
 
-Oila, shahar ichidagi kundalik qatnov yoki uzoq muddatli tejamkorlikni ko'zlagan xaridorlar uchun tanlovni aniq vazifa bo'yicha solishtirish zarur. Xususan, ehtiyot qismlar mavjudligi, servis tarmog'i va keyinchalik ikkilamchi bozorda qayta sotish tezligi O'zbekiston sharoitida hal qiluvchi omil hisoblanadi.
+        # Vary framing angle across trims to keep editorial prose rich & non-repetitive
+        angles_uz = [
+            f"Xaridor {p_str} so'm (≈${p_usd}) byudjet bilan nimani qo'lga kiritadi va qayerga ortiqcha to'lamaslik kerak?",
+            f"{b_disp} {m_disp} liniyasidagi {t_disp} versiyasi qaysi holatda o'z narxini ({p_str} so'm) to'liq oqlaydi?",
+            f"{reg_uz} va viloyat sharoitida {b_disp} {m_disp} {t_disp} ekspluatatsiya xarajatlari qanday shakllanadi?",
+        ]
+        angles_ru = [
+            f"Что именно покупатель получает за {p_str} сум (≈${p_usd}) и за какие опции не стоит переплачивать?",
+            f"В каких сценариях версия {t_disp} в линейке {b_disp} {m_disp} полностью оправдывает прайс {p_str} сум?",
+            f"Как складываются реальные расходы на {b_disp} {m_disp} {t_disp} в условиях {reg_ru} и межгорода?",
+        ]
+        lead_uz = angles_uz[idx % len(angles_uz)]
+        lead_ru = angles_ru[idx % len(angles_ru)]
 
-## Foydali havolalar
+        uz_title = f"{b_disp} {m_disp} {t_disp} {item['year']} — narxi ({_fmt_mln(p_uzs)} mln so'm) va tahlil"
+        uz_h1 = f"{b_disp} {m_disp} {t_disp} ({item['year']}): O'zbekistondagi rasmiy narx va ekspert xulosasi"
+        uz_desc = f"{b_disp} {m_disp} {t_disp} {item['year']} O'zbekiston rasmiy diler narxi {p_str} so'm (≈${p_usd}). {f_uz.capitalize()}, {stock_uz}, ikkilamchi bozor va raqobatchilar."
+        uz_body = f"""# {uz_h1}
 
-- Vazifa bo'yicha avtomobil tanlash: [Oila va kundalik qatnov uchun mashinalar](/vazifa/oila/)
-- Raqobatchilar bilan bevosita taqqoslash: [Avtomobillarni solishtirish katalogi](/solishtirish/)
+{lead_uz} {item['year']}-yilgi rasmiy diler praysida {b_disp} {m_disp} {t_disp} — {tier_pos_uz} bo'lib, narxi {p_str} so'm (taxminan ${p_usd}) etib belgilangan. Hozirda avtomobil {reg_uz} dilerlarida {stock_uz}. {credit_uz}
+
+## Dvigatel va O'zbekiston sharoitiga mosligi
+
+Ushbu modifikatsiya {f_uz} tizimi bilan jihozlangan. {f_note_uz} Yozgi jazirama, konditsioner yuklamasi va shahar ichidagi qisqa masofalar sharoitida yoqilg'i hamda rejaviy texnik xizmat byudjetini xarid oldidan hisoblab chiqish tavsiya etiladi.
+
+## Ikkilamchi bozor va qayta sotish istiqboli
+
+{dep_uz}
+
+## Vazifa va taqqoslash bo'yicha keyingi qadam
+
+- Maqsadli tanlov: [{task_uz} uchun avtomobillar](/vazifa/{task_slug}/)
+- To'g'ridan-to'g'ri raqobatchilar: [Sinfdoshlar bilan solishtirish](/solishtirish/)
+{used_link_uz}
 
 ## Tez-tez so'raladigan savollar
 
-**{b_disp} {m_disp} {t_disp} narxi qancha?**
-Rasmiy diler praysiga ko'ra boshlang'ich narx {p_str} so'mni tashkil etadi.
+**{b_disp} {m_disp} {t_disp} rasmiy narxi qancha?**
+{item['year']}-yilgi tasdiqlangan diler praysida narx {p_str} so'm (≈${p_usd}) ni tashkil etadi.
 
-**Ushbu komplektatsiya rasmiy kafolat bilan beriladimi?**
-Ha, rasmiy diler orqali xarid qilinganda zavod kafolati va rejaviy texnik xizmat ko'rsatish amal qiladi.
-""",
-                f"{b_disp} {m_disp} {t_disp} narxi qancha?",
-                f"Rasmiy diler praysiga ko'ra narx {p_str} so'm.",
-                "Rasmiy kafolat va servis mavjudmi?",
-                "Ha, O'zbekiston rasmiy dilerlik markazlarida zavod kafolati va servis mavjud.",
-            ),
-            "kr": (
-                f"{b_disp} {m_disp} {t_disp} {item['year']} — Ўзбекистондаги нархи ва хусусиятлари",
-                f"{b_disp} {m_disp} {t_disp} ({item['year']}) расмий нархи ва таҳлили",
-                f"Ўзбекистонда {b_disp} {m_disp} {t_disp} {item['year']} расмий дилер нархи {p_str} сўм. Харажатлар, кредит шартлари ва рақобатчилар билан таққослаш.",
-                f"""# {b_disp} {m_disp} {t_disp} ({item['year']})
+**{b_disp} {m_disp} {t_disp} uchun kredit va kafolat bormi?**
+{credit_uz} Barcha rasmiy yetkazib berishlarda ishlab chiqaruvchi kafolati amal qiladi.
+"""
+        uz_q1 = f"{b_disp} {m_disp} {t_disp} rasmiy narxi qancha?"
+        uz_a1 = f"{item['year']}-yilgi rasmiy diler narxi {p_str} so'm (taxminan ${p_usd})."
+        uz_q2 = f"{b_disp} {m_disp} {t_disp} qaysi yoqilg'ida yuradi va mavjudmi?"
+        uz_a2 = f"Yoqilg'i turi — {f_uz}, holati — {stock_uz}."
 
-Ўзбекистон бозорида расмий дилер орқали сотилаётган {b_disp} {m_disp} {t_disp} комплектацияси {item['year']}-йил ҳолатига кўра {p_str} сўм нархда таклиф этилмоқда. Ушбу саҳифа харидорларга ортиқча реклама ва бўрттирилган ваъдаларсиз аниқ рақамлар асосида қарор қабул қилишда ёрдам беради.
+        kr_title = uz_lat_to_cyr(uz_title)
+        kr_h1 = uz_lat_to_cyr(uz_h1)
+        kr_desc = uz_lat_to_cyr(uz_desc)
+        kr_body = uz_lat_to_cyr(uz_body)
+        kr_q1, kr_a1 = uz_lat_to_cyr(uz_q1), uz_lat_to_cyr(uz_a1)
+        kr_q2, kr_a2 = uz_lat_to_cyr(uz_q2), uz_lat_to_cyr(uz_a2)
 
-## Нарх ва сотув шартлари
+        ru_title = f"{b_disp} {m_disp} {t_disp} {item['year']} — цена ({_fmt_mln(p_uzs)} млн сум) в Узбекистане"
+        ru_h1 = f"{b_disp} {m_disp} {t_disp} ({item['year']}): официальная цена и разбор для Узбекистана"
+        ru_desc = f"Официальная цена {b_disp} {m_disp} {t_disp} {item['year']} в Узбекистане — {p_str} сум (≈${p_usd}). {f_ru.capitalize()}, {stock_ru}, ликвидность и альтернативы."
+        ru_body = f"""# {ru_h1}
 
-Расмий дилерлик марказларида мазкур автомобиль Тошкент ва вилоятларда етказиб берилади. Ёқилғи тури бўйича модель {item['fuel_type']} тизимига эга бўлиб, кундалик шаҳар тирбандликлари ва вилоятлараро сафарларда харажатни олдиндан ҳисоблаш муҳим аҳамиятга эга.
+{lead_ru} В официальном прайсе {item['year']} года {b_disp} {m_disp} {t_disp} выступает как {tier_pos_ru} по цене {p_str} сум (около ${p_usd}). По данным дилеров ({reg_ru}), комплектация {stock_ru}. {credit_ru}
 
-## Кимлар учун мос келади
+## Силовая установка и эксплуатация в Узбекистане
 
-Оила, шаҳар ичидаги кундалик қатнов ёки узоқ муддатли тежамкорликни кўзлаган харидорлар учун танловни аниқ вазифа бўйича солиштириш зарур. Хусусан, эҳтиёт қисмлар мавжудлиги, сервис тармоғи ва кейинчалик иккиламчи бозорда қайта сотиш тезлиги Ўзбекистон шароитида ҳал қилувчи омил ҳисобланади.
+Версия оснащена типом привода: {f_ru}. {f_note_ru} При расчёте годового бюджета важно учитывать стоимость регламентного ТО, доступность оригинальных расходников в областях и нагрузку на систему охлаждения летом.
 
-## Фойдали ҳаволалар
+## Вторичный рынок и потеря стоимости
 
-- Вазифа бўйича автомобиль танлаш: [Оила ва кундалик қатнов учун машиналар](/kr/vazifa/oila/)
-- Рақобатчилар билан бевосита таққослаш: [Автомобилларни солиштириш каталоги](/kr/solishtirish/)
+{dep_ru}
 
-## Тез-тез сўраладиган саволлар
+## Полезные разделы для выбора
 
-**{b_disp} {m_disp} {t_disp} нархи қанча?**
-Расмий дилер прайсига кўра бошланғич нарх {p_str} сўмни ташкил этади.
-
-**Ушбу комплектация расмий кафолат билан бериладими?**
-Ҳа, расмий дилер орқали харид қилинганда завод кафолати ва режавий техник хизмат кўрсатиш амал қилади.
-""",
-                f"{b_disp} {m_disp} {t_disp} нархи қанча?",
-                f"Расмий дилер прайсига кўра нарх {p_str} сўм.",
-                "Расмий кафолат ва сервис мавжудми?",
-                "Ҳа, Ўзбекистон расмий дилерлик марказларида завод кафолати ва сервис мавжуд.",
-            ),
-            "ru": (
-                f"{b_disp} {m_disp} {t_disp} {item['year']} — цена и обзор комплектации в Узбекистане",
-                f"{b_disp} {m_disp} {t_disp} ({item['year']}) — официальная цена и разбор",
-                f"Официальная цена {b_disp} {m_disp} {t_disp} {item['year']} в Узбекистане составляет {p_str} сум. Разбор стоимости владения, наличия у дилеров и конкурентов.",
-                f"""# {b_disp} {m_disp} {t_disp} ({item['year']})
-
-Официальные дилеры в Узбекистане предлагают {b_disp} {m_disp} в комплектации {t_disp} ({item['year']} год) по цене {p_str} сум. Этот разбор помогает оценить реальную выгоду покупки на основе подтверждённых прайс-листов без рекламных штампов.
-
-## Цена и условия покупки
-
-Автомобиль доступен через официальную дилерскую сеть с оформлением в Ташкенте и областных центрах. Тип силовой установки ({item['fuel_type']}) важно учитывать с поправкой на местную инфраструктуру заправок, летнюю жару и регулярное обслуживание.
-
-## Кому подходит эта версия
-
-Покупателям для семьи, ежедневных поездок по городу и межобластных маршрутов стоит сравнить модель по стоимости запчастей, ликвидности на вторичном рынке и расходу топлива в реальных пробках Узбекистана.
-
-## Полезные разделы
-
-- Подбор машины под конкретную задачу: [Автомобили для семьи и города](/ru/vazifa/oila/)
-- Прямое сравнение с одноклассниками: [Сравнение автомобилей в Узбекистане](/ru/solishtirish/)
+- Подбор под сценарий: [{task_ru}](/ru/vazifa/{task_slug}/)
+- Прямое сравнение: [Сравнение конкурентов по классу](/ru/solishtirish/)
+{used_link_ru}
 
 ## Частые вопросы
 
-**Сколько стоит {b_disp} {m_disp} {t_disp} в Узбекистане?**
-По официальному прайсу дилера цена составляет {p_str} сум.
+**Сколько стоит новый {b_disp} {m_disp} {t_disp} у официального дилера?**
+Актуальная цена {item['year']} года составляет {p_str} сум (≈${p_usd}).
 
-**Действует ли официальная гарантия производителя?**
-Да, при покупке у официального дилера предоставляется заводская гарантия и регламентное ТО.
-""",
-                f"Сколько стоит {b_disp} {m_disp} {t_disp} в Узбекистане?",
-                f"Официальная цена у дилера составляет {p_str} сум.",
-                "Есть ли официальная гарантия производителя?",
-                "Да, на автомобиль действует официальная дилерская гарантия и сервис.",
-            ),
-        }
+**Какие условия покупки и гарантии действуют на {b_disp} {m_disp} {t_disp}?**
+Комплектация {stock_ru}. {credit_ru} Заводская гарантия поддерживается официальным сервисом.
+"""
+        ru_q1 = f"Сколько стоит новый {b_disp} {m_disp} {t_disp} в Узбекистане?"
+        ru_a1 = f"Официальная дилерская цена составляет {p_str} сум (≈${p_usd})."
+        ru_q2 = f"Какой тип двигателя и статус наличия у {b_disp} {m_disp} {t_disp}?"
+        ru_a2 = f"Тип силовой установки — {f_ru}, статус у дилера — {stock_ru}."
 
-        for lang, (title, h1, desc, body, q1, a1, q2, a2) in specs.items():
+        avail_url = "https://schema.org/InStock" if item["availability"] == "in_stock" else "https://schema.org/PreOrder"
+        variants = [
+            ("uz", uz_title, uz_h1, uz_desc, uz_body, uz_q1, uz_a1, uz_q2, uz_a2),
+            ("kr", kr_title, kr_h1, kr_desc, kr_body, kr_q1, kr_a1, kr_q2, kr_a2),
+            ("ru", ru_title, ru_h1, ru_desc, ru_body, ru_q1, ru_a1, ru_q2, ru_a2),
+        ]
+        for lang, title, h1, desc, body, q1, a1, q2, a2 in variants:
             slug = hreflang[lang]
             jsonld = {
                 "@context": "https://schema.org",
@@ -888,9 +1113,9 @@ Ha, rasmiy diler orqali xarid qilinganda zavod kafolati va rejaviy texnik xizmat
                         "fuelType": item["fuel_type"],
                         "offers": {
                             "@type": "Offer",
-                            "price": item["price_uzs"],
+                            "price": p_uzs,
                             "priceCurrency": "UZS",
-                            "availability": "https://schema.org/InStock",
+                            "availability": avail_url,
                         },
                     },
                     {
@@ -902,25 +1127,7 @@ Ha, rasmiy diler orqali xarid qilinganda zavod kafolati va rejaviy texnik xizmat
                     },
                 ],
             }
-            mdx = (
-                f"---\n"
-                f'title: "{title}"\n'
-                f'h1: "{h1}"\n'
-                f'description: "{desc}"\n'
-                f'lang: "{lang}"\n'
-                f'slug: "{slug}"\n'
-                f'pageType: "trim"\n'
-                f'model: "{model_id}"\n'
-                f'canonical: "{SITE_BASE}{slug}"\n'
-                f'updatedAt: "{UPDATED_AT}"\n'
-                f"hreflang:\n"
-                f'  uz: "{hreflang["uz"]}"\n'
-                f'  kr: "{hreflang["kr"]}"\n'
-                f'  ru: "{hreflang["ru"]}"\n'
-                f"---\n\n"
-                f"{body}\n"
-                f'<script type="application/ld+json">\n{json.dumps(jsonld, ensure_ascii=False)}\n</script>\n'
-            )
+            mdx = _render_mdx(slug, lang, "trim", title, h1, desc, hreflang, body, jsonld, {"model": model_id})
             pages.append({"slug": slug, "lang": lang, "page_type": "trim", "mdx": mdx})
     return pages
 
@@ -947,7 +1154,7 @@ def run_pipeline(snapshot_dir: str, usd_to_uzs: int = 12900) -> dict:
 
     listings, dups = deduplicate_listings(listings)
     used_index = build_used_market_index(listings)
-    seo_pages = build_basic_trim_pages(listings)
+    seo_pages = build_trim_pages(listings, used_index, usd_to_uzs)
     return {
         "listings": listings,
         "used_market_index": used_index,

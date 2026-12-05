@@ -222,16 +222,16 @@ def fetch_live_secondary(snapshots_dir: Path, olx_pages: int = 4) -> dict:
             if "403" in str(exc) or "429" in str(exc):
                 break
 
+    # Brand listing pages as linked from the avtoelon.uz home page (/avto/<brand>/; ?page=N allowed by robots.txt).
+    # As of 2026-12-05 avtoelon.uz answers automated clients with 404 on listing pages (home page 200):
+    # that is an access decision by the site, so we log it and never try to work around it.
     for slug, url in (
-        ("legkovye_p1", "https://avtoelon.uz/avto/legkovye/"),
-        ("legkovye_p2", "https://avtoelon.uz/avto/legkovye/?page=2"),
-        ("legkovye_p3", "https://avtoelon.uz/avto/legkovye/?page=3"),
-        ("chevrolet", "https://avtoelon.uz/avto/legkovye/chevrolet/"),
-        ("byd", "https://avtoelon.uz/avto/legkovye/byd/"),
-        ("kia", "https://avtoelon.uz/avto/legkovye/kia/"),
-        ("hyundai", "https://avtoelon.uz/avto/legkovye/hyundai/"),
-        ("chery", "https://avtoelon.uz/avto/legkovye/chery/"),
-        ("haval", "https://avtoelon.uz/avto/legkovye/haval/"),
+        ("chevrolet", "https://avtoelon.uz/avto/chevrolet/"),
+        ("byd", "https://avtoelon.uz/avto/byd/"),
+        ("kia", "https://avtoelon.uz/avto/kia/"),
+        ("hyundai", "https://avtoelon.uz/avto/hyundai/"),
+        ("chery", "https://avtoelon.uz/avto/chery/"),
+        ("haval", "https://avtoelon.uz/avto/haval/"),
     ):
         try:
             raw_html = _http_get(url, timeout=15)
@@ -244,7 +244,7 @@ def fetch_live_secondary(snapshots_dir: Path, olx_pages: int = 4) -> dict:
             time.sleep(0.4)
         except Exception as exc:
             stats["errors"].append(f"avtoelon_{slug}: {exc}")
-            if "403" in str(exc) or "429" in str(exc):
+            if any(code in str(exc) for code in ("403", "404", "429")):
                 break
 
     # Atomic replace of secondary snapshots only when live data was genuinely fetched
@@ -277,17 +277,40 @@ def seed_offline_secondary_if_missing(snapshots_dir: Path) -> int:
     return copied
 
 
+SECONDARY_PREFIXES = ("05_", "06_", "07_", "08_", "09_", "10_", "12_", "20_")
+
+
+def _clear_secondary(snapshots_dir: Path) -> int:
+    removed = 0
+    for p in list(snapshots_dir.iterdir()):
+        if p.is_file() and p.name.startswith(SECONDARY_PREFIXES):
+            p.unlink()
+            removed += 1
+    return removed
+
+
 def collect(snapshots_dir: Path = DEFAULT_SNAPSHOTS_DIR, kottabolla_dir: Path = DEFAULT_KOTTABOLLA_DIR, live: bool = False) -> dict:
     snapshots_dir.mkdir(parents=True, exist_ok=True)
     rate_info = fetch_cbu_usd_rate(snapshots_dir, live=live)
     skoka_info = fetch_skoka_auto_data(snapshots_dir, kottabolla_dir, live=live)
     catalog_count = export_kottabolla_catalog(kottabolla_dir, snapshots_dir)
 
+    # secondary_source tells consumers (kottabolla.uz market:sync) what the used-market index is built from.
+    # Only "live" may be published as market data. In --live mode fixtures are never seeded: if nothing
+    # live was fetched, secondary snapshots are cleared and the used-market index stays empty.
     live_stats = {"olx_files": 0, "avtoelon_files": 0, "errors": []}
     if live:
         live_stats = fetch_live_secondary(snapshots_dir)
-
-    sec_files = seed_offline_secondary_if_missing(snapshots_dir)
+        sec_files = live_stats["olx_files"] + live_stats["avtoelon_files"]
+        if sec_files:
+            secondary_source = "live"
+        else:
+            _clear_secondary(snapshots_dir)
+            secondary_source = "none"
+    else:
+        sec_files = seed_offline_secondary_if_missing(snapshots_dir)
+        has_live = any("_live_" in p.name for p in snapshots_dir.iterdir() if p.name.startswith(SECONDARY_PREFIXES))
+        secondary_source = "cached_live" if has_live else ("offline_fixtures" if sec_files else "none")
 
     hashes = {}
     for p in sorted(snapshots_dir.iterdir()):
@@ -303,6 +326,7 @@ def collect(snapshots_dir: Path = DEFAULT_SNAPSHOTS_DIR, kottabolla_dir: Path = 
         "skoka": skoka_info,
         "official_catalog_trims": catalog_count,
         "secondary_snapshot_files": sec_files,
+        "secondary_source": secondary_source,
         "live_fetch": live_stats,
         "files": hashes,
     }

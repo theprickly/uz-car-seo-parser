@@ -1,13 +1,14 @@
 {
-  "built_at": "2026-12-05T01:44:48.164820+00:00",
+  "built_at": "2026-12-05T10:49:08.206778+00:00",
   "usd_to_uzs": 12084,
   "base_path": "/uz-car-seo-parser",
-  "listings_total": 241,
+  "listings_total": 206,
   "listings_new": 206,
-  "listings_used": 35,
-  "used_market_models": 10,
-  "seo_mdx_pages": 690,
-  "html_site_urls": 714,
-  "rejected_outliers": 9,
-  "duplicates_removed": 1
+  "listings_used": 0,
+  "used_market_models": 0,
+  "seo_mdx_pages": 642,
+  "html_site_urls": 666,
+  "rejected_outliers": 0,
+  "duplicates_removed": 0,
+  "used_market_source": "none"
 }

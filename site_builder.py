@@ -611,6 +611,7 @@ def _build_morning_report(res: dict, report: dict, sync_info: dict = None) -> st
         f"- **Данные SKOKA (топливо/ЭЗС/ОСАГО)**: `{skoka_str}`",
         f"- **Всего очищенных объявлений**: **{report['listings_total']}** (`{report['listings_new']}` новых дилерских + `{report['listings_used']}` вторичка)",
         f"- **По источникам**: {src_line}",
+        f"- **Источник вторички**: `{report['used_market_source']}`" + ("" if report["used_market_source"] == "live" else " — не рыночные данные, kottabolla.uz их не публикует"),
         f"- **Отсеяно выбросов**: `{report['rejected_outliers']}` · **Удалено дублей**: `{report['duplicates_removed']}`",
         f"- **Сгенерировано страниц**: **{report['html_site_urls']}** HTML (`{report['seo_mdx_pages']}` Astro MDX на 3 языках + хаб `/research/`)",
         "",
@@ -732,6 +733,8 @@ def build_all(snapshots_dir: Path, dist_dir: Path, usd_to_uzs: int = 12900, base
         "html_site_urls": len(set(urls)),
         "rejected_outliers": res["rejected_outliers"],
         "duplicates_removed": res["duplicates_removed"],
+        # "live" | "cached_live" | "offline_fixtures" | "none" — only "live" is real fresh market data
+        "used_market_source": (sync_info or {}).get("secondary_source", "offline_fixtures"),
     }
     (data_dir / "pipeline-report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     (data_dir / "MORNING_REPORT.md").write_text(_build_morning_report(res, report, sync_info), encoding="utf-8")

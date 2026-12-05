@@ -14,7 +14,9 @@ import sys
 import tempfile
 from pathlib import Path
 
+import collector
 import server
+import site_builder
 import target_pipeline as tp
 import verify_site
 
@@ -74,8 +76,19 @@ def test_olx_v1_api_parser():
     print("  [PASS] OLX.uz v1 REST API parser")
 
 
-def test_api_endpoints():
-    st = server.MarketState(ROOT_DIR / "dist")
+def _fixture_dist(tmp: Path) -> Path:
+    """API contract is checked on a dist built from offline fixtures, not on the live production dist:
+    a live run may legitimately have zero used listings (secondary_source != "live")."""
+    snap, dist = tmp / "snapshots", tmp / "dist"
+    info = collector.collect(snap, tmp / "no-kottabolla", live=False)
+    assert info["secondary_source"] == "offline_fixtures", info["secondary_source"]
+    rep = site_builder.build_all(snap, dist, usd_to_uzs=info["usd_to_uzs"], sync_info=info)
+    assert rep["used_market_source"] == "offline_fixtures"
+    return dist
+
+
+def test_api_endpoints(dist: Path):
+    st = server.MarketState(dist)
     code, body = st.handle_api("GET", "/api/health", {})
     assert code == 200 and body["status"] == "ok" and body["listings_total"] >= 100
 
@@ -163,7 +176,8 @@ def test_http_handler_and_kottabolla_esm():
 def main():
     print("Running end-to-end production service tests...")
     test_olx_v1_api_parser()
-    test_api_endpoints()
+    with tempfile.TemporaryDirectory() as td:
+        test_api_endpoints(_fixture_dist(Path(td)))
     test_http_handler_and_kottabolla_esm()
     test_benchmarks_and_site()
     print("ALL PRODUCTION SERVICE TESTS PASSED.")

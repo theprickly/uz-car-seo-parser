@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+"""Multi-source Uzbekistan Car Market Snapshot Collector for kottabolla.uz.
+
+Collects and caches:
+1. Official verified dealer MSRP trims from kottabolla's SQLite catalog (kb-catalog.sqlite).
+2. Official Central Bank of Uzbekistan USD -> UZS rate (cbu.uz) in --live mode.
+3. Public OLX.uz v1 REST API & Avtoelon.uz snapshots in --live mode (politely respecting
+   HTTP errors/anti-bot rules; never bypassing CAPTCHAs; preserving cached snapshots on failure).
+4. Falls back cleanly to local cached/seed secondary snapshots when offline.
+"""
+import argparse
+import hashlib
+import json
+import shutil
+import sqlite3
+import urllib.error
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT_DIR = Path(__file__).resolve().parent
+DEFAULT_SNAPSHOTS_DIR = ROOT_DIR / "snapshots"
+DEFAULT_KOTTABOLLA_DIR = ROOT_DIR.parent / "kottabolla-ref"
+DEFAULT_USD_TO_UZS = 12900
+USER_AGENT = "kottabolla-market-sync/1.0 (+https://kottabolla.uz)"
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()[:16]
+
+
+def _http_get(url: str, timeout: int = 15) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json,text/html"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        if resp.status != 200:
+            raise RuntimeError(f"HTTP {resp.status}")
+        return resp.read()
+
+
+def fetch_cbu_usd_rate(snapshots_dir: Path, live: bool = False) -> dict:
+    """Fetch official USD/UZS rate from cbu.uz (or load cached / default)."""
+    rate_path = snapshots_dir / "exchange_rate.json"
+    if live:
+        try:
+            raw = _http_get("https://cbu.uz/ru/arkhiv-kursov-valyut/json/USD/", timeout=12)
+            arr = json.loads(raw.decode("utf-8"))
+            if isinstance(arr, list) and arr and "Rate" in arr[0]:
+                rate_val = int(round(float(arr[0]["Rate"])))
+                if 8000 <= rate_val <= 25000:
+                    payload = {
+                        "usd_to_uzs": rate_val,
+                        "source": "cbu.uz",
+                        "date": arr[0].get("Date") or datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+                    }
+                    rate_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+                    return payload
+        except Exception as exc:
+            print(f"[collector] cbu.uz live fetch skipped ({exc}); using cached/default rate")
+
+    if rate_path.exists():
+        try:
+            return json.loads(rate_path.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    payload = {"usd_to_uzs": DEFAULT_USD_TO_UZS, "source": "cached_default", "date": datetime.now(timezone.utc).strftime("%Y-%m-%d")}
+    rate_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    return payload
+
+
+def export_kottabolla_catalog(kottabolla_dir: Path, snapshots_dir: Path) -> int:
+    """Export latest verified official MSRP trims from kottabolla's kb-catalog.sqlite."""
+    db_path = kottabolla_dir / "catalog" / "kb-catalog.sqlite"
+    if not db_path.exists():
+        print(f"[collector] SQLite catalog not found at {db_path}")
+        return 0
+
+    con = sqlite3.connect(str(db_path))
+    query = """
+    SELECT
+        b.slug AS brand_slug,
+        b.name AS brand_name,
+        m.slug AS model_slug,
+        m.name AS model_name,
+        t.id AS trim_id,
+        t.slug AS trim_slug,
+        COALESCE(t.name_local, t.name_ru, t.name_uz, t.slug) AS trim_name,
+        v.model_year,
+        v.powertrain,
+        v.sales_status,
+        p.amount,
+        p.currency,
+        COALESCE(p.valid_from, p.checked_at, '') AS price_date
+    FROM prices p
+    JOIN trims t ON p.trim_id = t.id
+    JOIN variants v ON t.variant_id = v.id
+    JOIN generations g ON v.generation_id = g.id
+    JOIN models m ON g.model_id = m.id
+    JOIN brands b ON m.brand_id = b.id
+    WHERE p.amount IS NOT NULL
+      AND p.price_type = 'msrp'
+      AND COALESCE(v.sales_status, 'on_sale') NOT IN ('discontinued', 'archived')
+    ORDER BY t.id, price_date DESC, p.id DESC
+    """
+    rows = con.execute(query).fetchall()
+    con.close()
+
+    # Keep latest verified MSRP per trim_id
+    latest_by_trim = {}
+    for row in rows:
+        trim_id = row[4]
+        if trim_id not in latest_by_trim:
+            latest_by_trim[trim_id] = row
+
+    models_out = []
+    for row in sorted(latest_by_trim.values(), key=lambda r: (r[0], r[2], r[10])):
+        b_slug, b_name, m_slug, m_name, _, t_slug, t_name, m_year, pt, sales, amount, curr, p_date = row
+        # Strip brand prefix from model_slug if present (e.g. chevrolet-cobalt -> cobalt)
+        clean_model = m_slug[len(b_slug) + 1:] if m_slug.startswith(f"{b_slug}-") else m_slug
+        clean_trim = t_name.strip() if t_name else t_slug
+        models_out.append({
+            "brand": b_name,
+            "model": m_name or clean_model,
+            "trim": clean_trim,
+            "year": int(m_year) if m_year else 2026,
+            "fuel": pt or "ICE",
+            "price": int(round(amount)),
+            "currency": curr or "UZS",
+            "in_stock": (sales or "on_sale") != "preorder",
+            "credit": True,
+            "price_date": p_date,
+        })
+
+    payload = {
+        "source": "kottabolla_official_catalog",
+        "dealer": True,
+        "city": "Toshkent",
+        "currency": "UZS",
+        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "models": models_out,
+    }
+    out_path = snapshots_dir / "00_kottabolla_official_catalog.json"
+    out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    return len(models_out)
+
+
+def fetch_live_secondary(snapshots_dir: Path, olx_pages: int = 2) -> dict:
+    """Politely fetch live public OLX.uz v1 API offers and Avtoelon.uz listings."""
+    stats = {"olx_files": 0, "avtoelon_files": 0, "errors": []}
+    for page in range(olx_pages):
+        offset = page * 50
+        url = f"https://www.olx.uz/api/v1/offers/?category_id=108&limit=50&offset={offset}"
+        try:
+            raw = _http_get(url, timeout=15)
+            parsed = json.loads(raw.decode("utf-8"))
+            if isinstance(parsed.get("data"), list) and parsed["data"]:
+                (snapshots_dir / f"10_olx_live_p{page + 1}.json").write_bytes(raw)
+                stats["olx_files"] += 1
+        except Exception as exc:
+            stats["errors"].append(f"olx_p{page + 1}: {exc}")
+            break
+
+    try:
+        raw_html = _http_get("https://avtoelon.uz/avto/", timeout=15)
+        text = raw_html.decode("utf-8", errors="ignore")
+        if "captcha" not in text.lower() and len(text) > 2000:
+            (snapshots_dir / "20_avtoelon_live.html").write_bytes(raw_html)
+            stats["avtoelon_files"] += 1
+        else:
+            stats["errors"].append("avtoelon: blocked/captcha detected, skipped cleanly")
+    except Exception as exc:
+        stats["errors"].append(f"avtoelon: {exc}")
+    return stats
+
+
+def seed_offline_secondary_if_missing(snapshots_dir: Path) -> int:
+    """If no secondary snapshots exist yet, seed from verified local fixtures for offline operation."""
+    existing = [p for p in snapshots_dir.iterdir() if p.name.startswith(("05_", "06_", "07_", "08_", "09_", "10_", "12_", "20_"))]
+    if existing:
+        return len(existing)
+    fixtures_dir = ROOT_DIR / "fixtures"
+    copied = 0
+    for name in (
+        "05_olx_chevrolet_used_1.html", "06_olx_chevrolet_used_2.html",
+        "07_uzum_avto_used_1.json", "08_uzum_avto_used_2.json",
+        "09_avtoelon_used_1.html", "10_avtoelon_used_2.html",
+        "12_olx_byd_kia_used.html",
+    ):
+        src = fixtures_dir / name
+        if src.exists():
+            shutil.copy2(src, snapshots_dir / name)
+            copied += 1
+    return copied
+
+
+def collect(snapshots_dir: Path = DEFAULT_SNAPSHOTS_DIR, kottabolla_dir: Path = DEFAULT_KOTTABOLLA_DIR, live: bool = False) -> dict:
+    snapshots_dir.mkdir(parents=True, exist_ok=True)
+    rate_info = fetch_cbu_usd_rate(snapshots_dir, live=live)
+    catalog_count = export_kottabolla_catalog(kottabolla_dir, snapshots_dir)
+
+    live_stats = {"olx_files": 0, "avtoelon_files": 0, "errors": []}
+    if live:
+        live_stats = fetch_live_secondary(snapshots_dir)
+
+    sec_files = seed_offline_secondary_if_missing(snapshots_dir)
+
+    hashes = {}
+    for p in sorted(snapshots_dir.iterdir()):
+        if p.is_file() and p.name not in ("sync_manifest.json", "exchange_rate.json"):
+            hashes[p.name] = _sha256(p.read_bytes())
+
+    manifest = {
+        "synced_at": datetime.now(timezone.utc).isoformat(),
+        "mode": "live" if live else "local_catalog",
+        "usd_to_uzs": rate_info["usd_to_uzs"],
+        "rate_source": rate_info["source"],
+        "official_catalog_trims": catalog_count,
+        "secondary_snapshot_files": sec_files,
+        "live_fetch": live_stats,
+        "files": hashes,
+    }
+    (snapshots_dir / "sync_manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    return manifest
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Collect UZ car market snapshots")
+    parser.add_argument("--snapshots-dir", default=str(DEFAULT_SNAPSHOTS_DIR))
+    parser.add_argument("--kottabolla-dir", default=str(DEFAULT_KOTTABOLLA_DIR))
+    parser.add_argument("--live", action="store_true", help="Attempt live HTTP fetches (cbu.uz, OLX v1 API, Avtoelon)")
+    args = parser.parse_args()
+    info = collect(Path(args.snapshots_dir), Path(args.kottabolla_dir), live=args.live)
+    print(json.dumps(info, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()

@@ -34,10 +34,14 @@ MODEL_ALIASES = [
     ("song pro", "song-pro"), ("сонг про", "song-pro"),
     ("tiggo 7 pro", "tiggo-7-pro"), ("тигго 7 про", "tiggo-7-pro"),
     ("tiggo 8 pro", "tiggo-8-pro"), ("тигго 8 про", "tiggo-8-pro"),
+    ("arrizo 6 pro", "arrizo-6-pro"), ("arrizo 8", "arrizo-8"),
     ("equinox phev", "equinox-phev"), ("эквинокс", "equinox-phev"),
     ("cs55 plus", "cs55-plus"), ("cs55", "cs55-plus"),
-    ("yuan up", "yuan-up"), ("seal 6", "seal-6"), ("sealion 7", "sealion-7"),
-    ("land cruiser", "land-cruiser"),
+    ("uni-e", "uni-e"), ("uni-v", "uni-v"), ("uni-k", "uni-k"), ("uni-t", "uni-t"),
+    ("yuan up", "yuan-up"), ("seal 6", "seal-6"), ("sealion 7", "sealion-7"), ("atto 8", "atto-8"), ("ti7", "ti7"),
+    ("land cruiser", "land-cruiser"), ("santa fe", "santa-fe"),
+    ("lavida xr", "lavida-xr"), ("tharu xr", "tharu-xr"), ("passat pro", "passat-pro"),
+    ("tiguan l pro", "tiguan-l-pro"), ("teramont x", "teramont-x"), ("teramont pro", "teramont-pro"),
     ("cobalt", "cobalt"), ("кобальт", "cobalt"), ("кобалт", "cobalt"),
     ("onix", "onix"), ("оникс", "onix"),
     ("tracker", "tracker"), ("трекер", "tracker"),
@@ -45,19 +49,19 @@ MODEL_ALIASES = [
     ("damas", "damas"), ("дамас", "damas"),
     ("captiva", "captiva"), ("каптива", "captiva"),
     ("malibu", "malibu"), ("малибу", "malibu"),
-    ("chazor", "chazor"), ("чазор", "chazor"),
-    ("seagull", "seagull"), ("сигал", "seagull"),
-    ("e2", "e2"),
-    ("sonet", "sonet"), ("сонет", "sonet"),
-    ("k5", "k5"), ("к5", "k5"),
+    ("traverse", "traverse"), ("chazor", "chazor"), ("чазор", "chazor"),
+    ("seagull", "seagull"), ("сигал", "seagull"), ("e2", "e2"),
+    ("sonet", "sonet"), ("сонет", "sonet"), ("seltos", "seltos"), ("sorento", "sorento"),
+    ("carens", "carens"), ("carnival", "carnival"), ("k3", "k3"), ("k5", "k5"), ("к5", "k5"), ("k8", "k8"), ("k9", "k9"),
     ("sportage", "sportage"), ("спортейдж", "sportage"),
-    ("jolion", "jolion"), ("джолион", "jolion"), ("жолион", "jolion"),
+    ("jolion", "jolion"), ("джолион", "jolion"), ("жолион", "jolion"), ("m6", "m6"), ("h6", "h6"), ("dargo", "dargo"),
     ("elantra", "elantra"), ("элантра", "elantra"),
     ("tucson", "tucson"), ("тусон", "tucson"), ("туссан", "tucson"),
-    ("accent", "accent"), ("акцент", "accent"),
-    ("coolray", "coolray"), ("кулрей", "coolray"),
-    ("c10", "c10"),
-    ("camry", "camry"), ("камри", "camry"),
+    ("accent", "accent"), ("акцент", "accent"), ("sonata", "sonata"), ("palisade", "palisade"), ("creta", "creta"),
+    ("coolray", "coolray"), ("кулрей", "coolray"), ("emgrand", "emgrand"), ("monjaro", "monjaro"),
+    ("c01", "c01"), ("c10", "c10"), ("c11", "c11"), ("c16", "c16"), ("t03", "t03"),
+    ("camry", "camry"), ("камри", "camry"), ("corolla", "corolla"), ("rav4", "rav4"), ("prado", "prado"),
+    ("vs5", "vs5"), ("vs7", "vs7"), ("mg 5", "mg-5"), ("zs", "zs"), ("hs", "hs"),
 ]
 
 # Implied brand when Cyrillic/short ads omit brand (e.g. "Лачетти Жентра")
@@ -136,9 +140,9 @@ def detect_fuel(text: str) -> str:
         return "methane"
     if any(k in low for k in ("пропан", "propan", "propane", "lpg")):
         return "propane"
-    if any(k in low for k in ("гибрид", "hybrid", "phev", "dm-i", "dmi")):
+    if any(k in low for k in ("гибрид", "hybrid", "dm-i", "dmi", "dm-p")) or re.search(r"\b(?:phev|erev|hev)\b", low):
         return "hybrid"
-    if any(k in low for k in ("электро", "elektr", "electric")) or re.search(r"\bev\b", low):
+    if any(k in low for k in ("электро", "elektr", "electric")) or re.search(r"\b(?:bev|ev)\b", low):
         return "ev"
     return "petrol"
 
@@ -578,11 +582,59 @@ def _find_json_records(data):
     return []
 
 
+def _parse_olx_v1_offers(data: dict, path: Path, usd_to_uzs: int):
+    """Parse real OLX.uz v1 REST API JSON response ({data: [{id, title, params, location}]})."""
+    offers = data.get("data")
+    if not isinstance(offers, list) or not offers or not isinstance(offers[0], dict) or "params" not in offers[0]:
+        return None
+    listings, outliers = [], 0
+    for idx, offer in enumerate(offers):
+        title = str(offer.get("title") or "")
+        params = {p.get("key"): p.get("value", {}) for p in (offer.get("params") or []) if isinstance(p, dict)}
+        price_obj = params.get("price", {})
+        raw_p = price_obj.get("value") if isinstance(price_obj, dict) else None
+        curr_hint = str(price_obj.get("currency") or "UZS") if isinstance(price_obj, dict) else "UZS"
+        label_p = str(price_obj.get("label") or "") if isinstance(price_obj, dict) else ""
+        if raw_p is None:
+            p_uzs, curr, p_out = parse_price(label_p, usd_to_uzs, curr_hint)
+        else:
+            p_uzs, curr, p_out = parse_price(raw_p, usd_to_uzs, curr_hint)
+        if p_out or not p_uzs:
+            outliers += 1
+            continue
+        km_obj = params.get("motor_mileage", {})
+        km_raw = (km_obj.get("key") or km_obj.get("label")) if isinstance(km_obj, dict) else None
+        km, km_out = parse_mileage(int(km_raw) if isinstance(km_raw, str) and km_raw.isdigit() else km_raw)
+        if km_out:
+            outliers += 1
+            continue
+        brand, model, trim = extract_brand_model_trim(title)
+        if not brand:
+            continue
+        yr_obj = params.get("motor_year", {})
+        yr_raw = (yr_obj.get("key") or yr_obj.get("label")) if isinstance(yr_obj, dict) else title
+        year = extract_year(str(yr_raw), 2023)
+        fuel_obj = params.get("fuel_type", {})
+        fuel_txt = f"{fuel_obj.get('label', '') if isinstance(fuel_obj, dict) else ''} {title} {offer.get('description', '')}"
+        loc = offer.get("location") or {}
+        city_name = (loc.get("city") or {}).get("name") or (loc.get("region") or {}).get("name") or "Toshkent"
+        desc_txt = f"{title} {offer.get('description', '')}"
+        listings.append(_make_listing(
+            f"olx-{offer.get('id', idx)}", brand, model, trim, year, "olx", "in_stock", "used",
+            p_uzs, curr, km, detect_fuel(fuel_txt), detect_region(city_name),
+            detect_credit(desc_txt), False, path.name,
+        ))
+    return listings, outliers
+
+
 def parse_json_snapshot(path: Path, usd_to_uzs: int):
-    """Schema-agnostic JSON parser for both official dealers and secondary platforms (Uzum Avto, etc.)."""
+    """Schema-agnostic JSON parser for official dealers, OLX v1 API, and Uzum Avto."""
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         return [], 0
+    olx_res = _parse_olx_v1_offers(data, path, usd_to_uzs)
+    if olx_res is not None:
+        return olx_res
     env_str = json.dumps({k: v for k, v in data.items() if not isinstance(v, (list, dict))}, ensure_ascii=False).lower()
     source = _detect_platform(env_str)
     records = _find_json_records(data)

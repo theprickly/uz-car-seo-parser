@@ -1697,6 +1697,200 @@ Hozirda {len(new_rows)} ta rasmiy diler komplektatsiyasi hamda {len(used_rows)} 
     return pages
 
 
+REGION_PROFILES = {
+    "toshkent": (
+        "Toshkentda har kuni tirbandlik va tor avtoturargohlar odatiy hol, biroq barcha rasmiy dilerlar, kafolatli servislar va quvvatlash stansiyalarining asosiy qismi poytaxtda jamlangan. Shu bois gibrid va elektromobillar aynan Toshkentda eng tez o'zini oqlaydi.",
+        "В Ташкенте ежедневные пробки и тесные парковки, зато сосредоточены все официальные дилеры, профильные сервисы и самая плотная сеть зарядок. Именно в столице гибриды и электромобили окупаются быстрее всего.",
+        "shahar",
+    ),
+    "samarqand": (
+        "Samarqandda ham shahar qatnovi, ham Toshkentga tez-tez trassa safarlari muhim rol o'ynaydi. Rasmiy servislar mavjud, zaryadlash stansiyalari ko'paymoqda, lekin tuman yo'llarida osma mustahkamligi ham ahamiyatli.",
+        "В Самарканде одинаково важны городской комфорт и уверенный ход по трассе до Ташкента. Дилеры и сервисы присутствуют, сеть зарядок растёт, но для пригородных дорог по-прежнему нужна выносливая подвеска.",
+        "trassa",
+    ),
+    "buxoro": (
+        "Buxoroda yoz quruq va issiq (+45 °C gacha), viloyatlararo masofalar esa uzoq. Konditsioner doimiy ishlaganda samaradorlik va sovutish tizimining barqarorligi birinchi o'ringa chiqadi.",
+        "В Бухаре сухое жаркое лето до +45 °C и длинные перегоны между городами. При постоянной нагрузке кондиционера на первый план выходят надёжное охлаждение, экономичность и доступный сервис.",
+        "trassa",
+    ),
+    "fargona-vodiysi": (
+        "Farg'ona, Andijon va Namanganda avtomobil zichligi yuqori, Toshkentga asosiy yo'l esa Qamchiq dovoni orqali o'tadi. Dovon ko'tarilishida dvigatel tortishi, vodiyda esa ta'mir arzonligi va tez qayta sotish hal qiluvchi ahamiyatga ega.",
+        "В Фергане, Андижане и Намангане высокая плотность движения, а дорога в Ташкент проходит через горный перевал Камчик. На перевале критична тяга двигателя, а внутри долины — дешёвый ремонт и мгновенная ликвидность.",
+        "oila",
+    ),
+    "qarshi": (
+        "Qarshi va Qashqadaryoda issiq iqlim, tumanlararo keng masofalar va qishloq yo'llari ko'p uchraydi. AGTKSh metan shoxobchalari keng tarqalgani sababli metanga mos, sodda konstruksiyali modellar yuqori talabga ega.",
+        "Для Карши и Кашкадарьи характерны жаркий климат, большие расстояния по области и сельские дороги. При широкой сети метановых АГНКС наибольшим спросом пользуются простые в ремонте модели с поддержкой ГБО.",
+        "oila",
+    ),
+    "nukus": (
+        "Nukus va Qoraqalpog'iston poytaxtdan 1000 km dan ortiq masofada joylashgan, yozda jazirama va qishda keskin sovuq kuzatiladi. Ehtiyot qism kutish qimmatga tushishi mumkinligi uchun ishonchli va har ustada tuzatiladigan mashina afzal.",
+        "Нукус и Каракалпакстан находятся более чем в 1000 км от Ташкента, с резким континентальным климатом. Ожидание редких запчастей обходится дорого, поэтому здесь выигрывают проверенные модели с простой ходовой.",
+        "taksi",
+    ),
+    "termiz": (
+        "Termiz va Surxondaryo — O'zbekistonning eng issiq hududi (+45…+50 °C). Uzoq yo'llar va cheklangan dilerlar soni sharoitida issiqqa chidamli dvigatel, kuchli konditsioner va oson topiladigan ehtiyot qismlar eng muhim mezon hisoblanadi.",
+        "Термез и Сурхандарья — самый жаркий регион Узбекистана (+45…+50 °C). На больших перегонах при ограниченном числе дилеров ключевую роль играют выносливый мотор, эффективный кондиционер и доступные расходники.",
+        "oila",
+    ),
+}
+
+
+def build_region_pages(listings, used_index, usd_to_uzs: int):
+    """Generate trilingual Uzbekistan regional market hub pages."""
+    by_region = {}
+    for x in listings:
+        by_region.setdefault(x["region"], []).append(x)
+
+    pages = []
+    for reg_id, rows in sorted(by_region.items()):
+        reg_uz, reg_ru, reg_in_uz = REGION_LABELS.get(reg_id, (reg_id.title(), reg_id.title(), reg_id.title()))
+        prof_uz, prof_ru, task_slug = REGION_PROFILES.get(
+            reg_id,
+            (
+                f"{reg_uz} bozorida rasmiy dilerlar va ikkilamchi bozor takliflari xaridor byudjetiga qarab keng tanlov beradi.",
+                f"На рынке региона {reg_ru} представлены как новые дилерские модели, так и проверенные автомобили с пробегом.",
+                "oila",
+            ),
+        )
+        new_rows = [x for x in rows if x["condition"] == "new"]
+        used_rows = [x for x in rows if x["condition"] == "used"]
+        prices = sorted(x["price_uzs"] for x in rows)
+        lo_p, hi_p = prices[0], prices[-1]
+        med_p = prices[len(prices) // 2]
+        lo_str, hi_str, med_str = _fmt_price(lo_p), _fmt_price(hi_p), _fmt_price(med_p)
+
+        fuels = {}
+        for x in rows:
+            fuels[x["fuel_type"]] = fuels.get(x["fuel_type"], 0) + 1
+        fuel_uz = ", ".join(f"{FUEL_LABELS[f][0]} ({c})" for f, c in sorted(fuels.items(), key=lambda t: -t[1]))
+        fuel_ru = ", ".join(f"{FUEL_LABELS[f][1]} ({c})" for f, c in sorted(fuels.items(), key=lambda t: -t[1]))
+        credit_cnt = sum(1 for x in rows if x["credit_available"])
+
+        seen_m = {}
+        for x in sorted(rows, key=lambda r: r["price_uzs"]):
+            mk = f"{x['brand']}-{x['model']}"
+            if mk not in seen_m:
+                seen_m[mk] = x
+        top_models = list(seen_m.values())[:7]
+
+        bullets_uz = []
+        bullets_ru = []
+        ld_items = []
+        for x in top_models:
+            name = f"{_display_brand(x['brand'])} {_display_model(x['model'])}"
+            p_s = _fmt_price(x["price_uzs"])
+            cond_uz = "yangi" if x["condition"] == "new" else f"b/u {x['year']}, {_fmt_price(x['mileage_km'])} km"
+            cond_ru = "новый" if x["condition"] == "new" else f"б/у {x['year']} г., {_fmt_price(x['mileage_km'])} км"
+            bullets_uz.append(f"- **{name}** — {p_s} so'm ({cond_uz}, {FUEL_LABELS[x['fuel_type']][0]})")
+            bullets_ru.append(f"- **{name}** — {p_s} сум ({cond_ru}, {FUEL_LABELS[x['fuel_type']][1]})")
+            ld_items.append({
+                "@type": "Vehicle",
+                "name": name,
+                "brand": {"@type": "Brand", "name": _display_brand(x["brand"])},
+                "model": _display_model(x["model"]),
+                "offers": {"@type": "Offer", "price": x["price_uzs"], "priceCurrency": "UZS"},
+            })
+
+        base_slug = f"/hudud/{reg_id}/"
+        hreflang = {"uz": base_slug, "kr": f"/kr{base_slug}", "ru": f"/ru{base_slug}"}
+        model_ids = sorted(seen_m.keys())
+
+        uz_title = f"{reg_uz} avtobozori — yangi va b/u mashina narxlari ({len(rows)} taklif)"
+        uz_h1 = f"{reg_in_uz} avtomobil tanlash: haqiqiy narxlar va mahalliy sharoitlar"
+        uz_desc = f"{reg_in_uz} {len(rows)} ta tasdiqlangan avtomobil taklifi ({len(new_rows)} yangi, {len(used_rows)} b/u): narxlar {lo_str}–{hi_str} so'm, yoqilg'i va kredit holati."
+        uz_body = f"""# {uz_h1}
+
+{prof_uz}
+
+## {reg_uz} joriy bozor ko'rsatkichlari
+
+Tekshirilgan ma'lumotlarga ko'ra {reg_in_uz} jami {len(rows)} ta faol taklif ({len(new_rows)} ta yangi diler va {len(used_rows)} ta ikkilamchi bozor e'loni) qayd etilgan. Narxlar diapazoni {lo_str} so'mdan {hi_str} so'mgacha, median ko'rsatkich esa {med_str} so'm. Takliflarning {credit_cnt} tasida avtokredit yoki bo'lib to'lash mavjud. Yoqilg'i bo'yicha tarkib: {fuel_uz}.
+
+## {reg_in_uz} dolzarb modellar
+
+{chr(10).join(bullets_uz)}
+
+## Foydali bo'limlar
+
+- Vazifa bo'yicha tanlash: [{reg_uz} sharoitiga mos avtomobillar](/vazifa/{task_slug}/)
+- Modellarni taqqoslash: [Raqobatchilarni narx va sarf bo'yicha solishtirish](/solishtirish/)
+
+## Tez-tez so'raladigan savollar
+
+**{reg_in_uz} avtomobillar qaysi narx oralig'ida sotilmoqda?**
+Hozirgi tekshirilgan bazada narxlar {lo_str} so'mdan {hi_str} so'mgacha (median {med_str} so'm).
+
+**{reg_uz} bozorida kredit va gaz uskunali takliflar bormi?**
+Ha, {len(rows)} ta taklif ichida {credit_cnt} tasida kredit yoki rassrochka imkoniyati ko'rsatilgan; yoqilg'i taqsimoti: {fuel_uz}.
+"""
+        uz_q1 = f"{reg_in_uz} avtomobil narxlari qancha?"
+        uz_a1 = f"Tasdiqlangan {len(rows)} ta taklif bo'yicha diapazon {lo_str}–{hi_str} so'm, median {med_str} so'm."
+        uz_q2 = f"{reg_uz} bozorida qaysi yoqilg'i turlari uchraydi?"
+        uz_a2 = f"Mavjud takliflar tarkibi: {fuel_uz}."
+
+        ru_title = f"Авторынок — {reg_ru}: цены на новые и б/у авто ({len(rows)} предложений)"
+        ru_h1 = f"Выбор автомобиля — {reg_ru}: актуальные цены и местные условия"
+        ru_desc = f"Актуальный рынок авто ({reg_ru}): {len(rows)} подтверждённых предложений ({len(new_rows)} новых, {len(used_rows)} б/у), цены {lo_str}–{hi_str} сум."
+        ru_body = f"""# {ru_h1}
+
+{prof_ru}
+
+## Статистика рынка: {reg_ru}
+
+По очищенной базе региона ({reg_ru}) зафиксировано {len(rows)} актуальных предложений: {len(new_rows)} новых дилерских версий и {len(used_rows)} лотов вторичного рынка. Цены распределены от {lo_str} до {hi_str} сум при медиане {med_str} сум. Автокредит или рассрочка отмечены в {credit_cnt} предложениях. Структура по топливу: {fuel_ru}.
+
+## Актуальные модели в регионе
+
+{chr(10).join(bullets_ru)}
+
+## Полезные разделы
+
+- Подбор под сценарий: [Лучшие машины под ваши задачи](/ru/vazifa/{task_slug}/)
+- Прямое сравнение: [Сравнение моделей по расходам и цене](/ru/solishtirish/)
+
+## Частые вопросы
+
+**Сколько стоят автомобили в регионе {reg_ru}?**
+По {len(rows)} проверенным предложениям цены находятся в коридоре {lo_str}–{hi_str} сум, медиана — {med_str} сум.
+
+**Доступна ли покупка в кредит в регионе {reg_ru}?**
+Да, программы автокредита или рассрочки указаны в {credit_cnt} из {len(rows)} актуальных предложений.
+"""
+        ru_q1 = f"Каков диапазон цен на авто в регионе {reg_ru}?"
+        ru_a1 = f"По {len(rows)} подтверждённым предложениям диапазон составляет {lo_str}–{hi_str} сум (медиана {med_str} сум)."
+        ru_q2 = f"Какие типы топлива представлены на рынке ({reg_ru})?"
+        ru_a2 = f"Распределение по топливу: {fuel_ru}."
+
+        variants = [
+            ("uz", uz_title, uz_h1, uz_desc, uz_body, uz_q1, uz_a1, uz_q2, uz_a2),
+            ("kr", uz_lat_to_cyr(uz_title), uz_lat_to_cyr(uz_h1), uz_lat_to_cyr(uz_desc), uz_lat_to_cyr(uz_body), uz_lat_to_cyr(uz_q1), uz_lat_to_cyr(uz_a1), uz_lat_to_cyr(uz_q2), uz_lat_to_cyr(uz_a2)),
+            ("ru", ru_title, ru_h1, ru_desc, ru_body, ru_q1, ru_a1, ru_q2, ru_a2),
+        ]
+        for lang, title, h1, desc, body, q1, a1, q2, a2 in variants:
+            slug = hreflang[lang]
+            jsonld = {
+                "@context": "https://schema.org",
+                "@graph": [
+                    {
+                        "@type": "ItemList",
+                        "name": h1,
+                        "itemListElement": ld_items,
+                    },
+                    {
+                        "@type": "FAQPage",
+                        "mainEntity": [
+                            {"@type": "Question", "name": q1, "acceptedAnswer": {"@type": "Answer", "text": a1}},
+                            {"@type": "Question", "name": q2, "acceptedAnswer": {"@type": "Answer", "text": a2}},
+                        ],
+                    },
+                ],
+            }
+            mdx = _render_mdx(slug, lang, "region", title, h1, desc, hreflang, body, jsonld, {"models": model_ids})
+            pages.append({"slug": slug, "lang": lang, "page_type": "region", "mdx": mdx})
+    return pages
+
+
 def run_pipeline(snapshot_dir: str, usd_to_uzs: int = 12900) -> dict:
     root = Path(snapshot_dir)
     listings = []
@@ -1723,6 +1917,7 @@ def run_pipeline(snapshot_dir: str, usd_to_uzs: int = 12900) -> dict:
     seo_pages.extend(build_used_market_pages(listings, used_index, usd_to_uzs))
     seo_pages.extend(build_compare_pages(listings, used_index, usd_to_uzs))
     seo_pages.extend(build_price_tier_pages(listings, used_index, usd_to_uzs))
+    seo_pages.extend(build_region_pages(listings, used_index, usd_to_uzs))
     return {
         "listings": listings,
         "used_market_index": used_index,

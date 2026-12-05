@@ -70,9 +70,14 @@ def fetch_cbu_usd_rate(snapshots_dir: Path, live: bool = False) -> dict:
 
 
 def export_kottabolla_catalog(kottabolla_dir: Path, snapshots_dir: Path) -> int:
-    """Export latest verified official MSRP trims from kottabolla's kb-catalog.sqlite."""
+    """Export latest verified official MSRP trims from kottabolla's kb-catalog.sqlite (or bundled seed)."""
     db_path = kottabolla_dir / "catalog" / "kb-catalog.sqlite"
     if not db_path.exists():
+        seed_path = ROOT_DIR / "data_seed" / "00_kottabolla_official_catalog.json"
+        if seed_path.exists():
+            shutil.copy2(seed_path, snapshots_dir / "00_kottabolla_official_catalog.json")
+            data = json.loads(seed_path.read_text(encoding="utf-8"))
+            return len(data.get("models", []))
         print(f"[collector] SQLite catalog not found at {db_path}")
         return 0
 

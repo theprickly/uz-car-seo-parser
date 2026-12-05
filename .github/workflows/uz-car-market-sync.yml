@@ -30,8 +30,15 @@ jobs:
       - name: Verify locked eval.py integrity
         run: shasum -a 256 -c .eval.sha256
 
-      - name: Sync latest official kottabolla.uz SQLite catalog
-        run: git clone --depth 1 https://github.com/theprickly/kottabolla.git ../kottabolla-ref
+      - name: Sync latest official kottabolla.uz SQLite catalog (optional PAT)
+        env:
+          KOTTABOLLA_PAT: ${{ secrets.KOTTABOLLA_PAT }}
+        run: |
+          if [ -n "$KOTTABOLLA_PAT" ]; then
+            git clone --depth 1 "https://x-access-token:${KOTTABOLLA_PAT}@github.com/theprickly/kottabolla.git" ../kottabolla-ref
+          else
+            echo "Using bundled 206-trim official kottabolla catalog seed (data_seed/00_kottabolla_official_catalog.json)"
+          fi
 
       - name: Live collect (cbu.uz + OLX.uz v1 API + Avtoelon), build & verify
         run: |

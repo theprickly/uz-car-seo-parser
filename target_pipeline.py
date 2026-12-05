@@ -1132,6 +1132,181 @@ Ushbu modifikatsiya {f_uz} tizimi bilan jihozlangan. {f_note_uz} Yozgi jazirama,
     return pages
 
 
+def build_used_market_pages(listings, used_index, usd_to_uzs: int):
+    """Generate aggregated secondary-market trilingual pages (never raw copy-pasted ads)."""
+    pages = []
+    used_by_model = {}
+    for x in listings:
+        if x["condition"] == "used":
+            used_by_model.setdefault(f"{x['brand']}-{x['model']}", []).append(x)
+
+    for idx, (model_id, stat) in enumerate(sorted(used_index.items())):
+        rows = used_by_model.get(model_id, [])
+        if not rows:
+            continue
+        base_slug = f"/bozor/{model_id}/"
+        hreflang = {"uz": base_slug, "kr": f"/kr{base_slug}", "ru": f"/ru{base_slug}"}
+        b_disp = _display_brand(stat["brand"])
+        m_disp = _display_model(stat["model"])
+        med = stat["median_price_uzs"]
+        lo, hi = stat["min_price_uzs"], stat["max_price_uzs"]
+        n_samp = stat["sample_size"]
+        avg_km = stat["avg_mileage_km"]
+        dep = stat["depreciation_vs_new_pct"]
+        med_usd = _fmt_price(int(round(med / usd_to_uzs)))
+        lo_str, hi_str, med_str = _fmt_price(lo), _fmt_price(hi), _fmt_price(med)
+        km_str = _fmt_price(avg_km)
+
+        years = sorted({r["year"] for r in rows})
+        yr_span = f"{years[0]}–{years[-1]}" if len(years) > 1 else str(years[0])
+        credit_cnt = sum(1 for r in rows if r["credit_available"])
+        ver_cnt = sum(1 for r in rows if r["verified"])
+        sources_used = sorted({r["source"] for r in rows})
+        src_str = ", ".join({"olx": "OLX.uz", "uzum_avto": "Uzum Avto", "avtoelon": "Avtoelon.uz"}.get(s, s) for s in sources_used)
+
+        fuel_parts_uz = [f"{FUEL_LABELS[f][0]} ({c} ta)" for f, c in sorted(stat["fuel_breakdown"].items(), key=lambda x: -x[1])]
+        fuel_parts_ru = [f"{FUEL_LABELS[f][1]} ({c} шт.)" for f, c in sorted(stat["fuel_breakdown"].items(), key=lambda x: -x[1])]
+        reg_parts_uz = [f"{REGION_LABELS.get(r, (r.title(), r.title(), r.title()))[0]} ({c})" for r, c in sorted(stat["region_breakdown"].items(), key=lambda x: -x[1])]
+        reg_parts_ru = [f"{REGION_LABELS.get(r, (r.title(), r.title(), r.title()))[1]} ({c})" for r, c in sorted(stat["region_breakdown"].items(), key=lambda x: -x[1])]
+
+        if dep is not None:
+            dep_uz = f"Rasmiy dilerdagi yangi {b_disp} {m_disp} median narxiga nisbatan ikkilamchi bozorda o'rtacha qiymat pasayishi {dep}% ni tashkil qiladi."
+            dep_ru = f"Относительно медианной цены нового {b_disp} {m_disp} у дилера среднее снижение стоимости на вторичке составляет {dep}%."
+            buy_tip_uz = f"Yangi mashina olishga byudjet yetmaganda yoki diler navbatini kutmaslik kerak bo'lganda, {dep}% chegirma bilan {yr_span}-yilgi nusxalar oqilona muqobil bo'ladi."
+            buy_tip_ru = f"Если бюджет ограничен или не хочется ждать дилерскую квоту, экземпляры {yr_span} годов с дисконтом {dep}% дают ощутимую экономию на старте."
+        else:
+            dep_uz = f"{b_disp} {m_disp} rasmiy diler sotuvidan chiqqani bois narx to'liq ikkilamchi bozor talabi va taklifi asosida shakllanadi."
+            dep_ru = f"Поскольку {b_disp} {m_disp} больше не поставляется как новый от дилера, рыночная цена полностью определяется спросом и состоянием конкретных машин."
+            buy_tip_uz = f"Ishlab chiqarish to'xtatilgan bo'lsa-da, ehtiyot qismlar mo'lligi va yuqori likvidlik tufayli {b_disp} {m_disp} {yr_span}-yillar oralig'ida narxini mustahkam ushlab turibdi."
+            buy_tip_ru = f"Даже после завершения выпуска модель {b_disp} {m_disp} ({yr_span} г.) сохраняет высокую ликвидность благодаря доступным запчастям и привычной конструкции."
+
+        top_fuel = max(stat["fuel_breakdown"].items(), key=lambda x: x[1])[0]
+        gas_uz = "Bozorda metan va propan o'rnatilgan nusxalar katta ulushga ega: xarid oldidan balon attestatsiyasi va klapan holatini tekshirish shart." if top_fuel in ("methane", "propane") else f"Takliflar orasida {FUEL_LABELS[top_fuel][0]} versiyalar ustunlik qiladi; tarix, servis daftarchasi va haqiqiy yurgan masofani diagnostikada solishtiring."
+        gas_ru = "Значительная часть предложений оснащена ГБО (метан или пропан): перед сделкой обязательно проверьте освидетельствование баллона, компрессию и зазоры клапанов." if top_fuel in ("methane", "propane") else f"Основу выборки составляют версии с типом топлива «{FUEL_LABELS[top_fuel][1]}»; проверяйте историю обслуживания, лакокрасочное покрытие и реальный пробег по блокам."
+
+        intros_uz = [
+            f"{b_disp} {m_disp} minilgan avtomobillari O'zbekistonda haqiqatda necha puldan sotilmoqda?",
+            f"O'zbekiston ikkilamchi bozorida {b_disp} {m_disp} ({yr_span}) real median narxi va xaridor uchun cheklist.",
+            f"{src_str} ma'lumotlari asosida {b_disp} {m_disp} bozor indeksi: narxlar oralig'i va yoqilg'i taqsimoti.",
+        ]
+        intros_ru = [
+            f"Сколько реально стоит подержанный {b_disp} {m_disp} в Узбекистане без перекупских накруток и фейковых цен?",
+            f"Анализ вторичного рынка {b_disp} {m_disp} ({yr_span} г.): медиана, пробег и география предложений.",
+            f"Рыночный индекс б/у {b_disp} {m_disp} по очищенной выборке {src_str}: реальный разброс цен и топливо.",
+        ]
+
+        uz_title = f"{b_disp} {m_disp} minilgan narxi ({_fmt_mln(med)} mln so'm) — ikkilamchi bozor tahlili"
+        uz_h1 = f"{b_disp} {m_disp} ikkilamchi bozor narxlari va median indeksi ({yr_span})"
+        uz_desc = f"O'zbekistonda b/u {b_disp} {m_disp} median narxi {med_str} so'm (≈${med_usd}), {n_samp} ta tozalangan e'lon, o'rtacha {km_str} km yurgan masofa."
+        uz_body = f"""# {uz_h1}
+
+{intros_uz[idx % len(intros_uz)]} {src_str} platformalaridan olingan va shubhali e'lonlardan («kelishiladi», «almashish», noto'g'ri narx va yurgan masofa) tozalangan {n_samp} ta taklif bo'yicha {b_disp} {m_disp} median narxi {med_str} so'm (≈${med_usd}) ni tashkil etmoqda. Narxlar diapazoni {lo_str} so'mdan {hi_str} so'mgacha, o'rtacha yurgan masofa esa {km_str} km.
+
+## Qiymat yo'qotish va sotib olish strategiyasi
+
+{dep_uz} {buy_tip_uz} Tanlangan {n_samp} ta taklif ichida {credit_cnt} tasida avtokredit yoki bo'lib to'lash imkoniyati ko'rsatilgan, {ver_cnt} tasi esa tekshirilgan maqomga ega.
+
+## Yoqilg'i va hududlar bo'yicha taqsimot
+
+- Yoqilg'i turlari: {', '.join(fuel_parts_uz)}.
+- Hududiy takliflar: {', '.join(reg_parts_uz)}.
+
+{gas_uz}
+
+## Foydali bo'limlar
+
+- Vazifa bo'yicha tanlash: [Byudjet va oila uchun avtomobillar](/vazifa/oila/)
+- Modellar taqqoslovi: [Boshqa sinfdoshlar bilan solishtirish](/solishtirish/)
+
+## Tez-tez so'raladigan savollar
+
+**Minilgan {b_disp} {m_disp} median narxi qancha?**
+{n_samp} ta haqiqiy e'lon asosida median narx {med_str} so'm (≈${med_usd}), diapazon {lo_str}–{hi_str} so'm.
+
+**{b_disp} {m_disp} o'rtacha qancha yurgan holda sotilmoqda?**
+Bozordagi faol takliflarning o'rtacha yurgan masofasi {km_str} km ({yr_span}-yillar).
+"""
+        uz_q1 = f"Minilgan {b_disp} {m_disp} median narxi qancha?"
+        uz_a1 = f"Tozalangan {n_samp} ta e'lon bo'yicha median narx {med_str} so'm (≈${med_usd})."
+        uz_q2 = f"B/u {b_disp} {m_disp} o'rtacha yurgan masofasi qancha?"
+        uz_a2 = f"O'rtacha yurgan masofa {km_str} km, narx oralig'i {lo_str}–{hi_str} so'm."
+
+        ru_title = f"{b_disp} {m_disp} б/у в Узбекистане — медианная цена {_fmt_mln(med)} млн сум"
+        ru_h1 = f"Вторичный рынок {b_disp} {m_disp} ({yr_span}): медианная цена и индекс пробега"
+        ru_desc = f"Медианная цена б/у {b_disp} {m_disp} в Узбекистане — {med_str} сум (≈${med_usd}) по {n_samp} проверенным объявлениям, средний пробег {km_str} км."
+        ru_body = f"""# {ru_h1}
+
+{intros_ru[idx % len(intros_ru)]} После фильтрации дублей и выбросов («договорная», «обмен», заниженные депозиты и нереалистичный пробег) по выборке из {n_samp} предложений ({src_str}) медиана {b_disp} {m_disp} составляет {med_str} сум (≈${med_usd}). Реальный диапазон цен — от {lo_str} до {hi_str} сум при среднем пробеге {km_str} км.
+
+## Потеря стоимости и условия сделки
+
+{dep_ru} {buy_tip_ru} Из {n_samp} актуальных лотов рассрочка или автокредит указаны в {credit_cnt} предложениях, а статус проверки подтверждён у {ver_cnt} автомобилей.
+
+## Топливо и распределение по регионам
+
+- Структура по топливу: {', '.join(fuel_parts_ru)}.
+- География предложений: {', '.join(reg_parts_ru)}.
+
+{gas_ru}
+
+## Куда перейти дальше
+
+- Подбор под задачи: [Автомобили для семьи, такси и трассы](/ru/vazifa/oila/)
+- Сравнение с альтернативами: [Сравнение моделей на рынке Узбекистана](/ru/solishtirish/)
+
+## Частые вопросы
+
+**Какова медианная цена б/у {b_disp} {m_disp} в Узбекистане?**
+По {n_samp} очищенным объявлениям медиана равна {med_str} сум (≈${med_usd}), коридор цен {lo_str}–{hi_str} сум.
+
+**Какой средний пробег у {b_disp} {m_disp} на вторичном рынке?**
+Средний показатель по актуальной выборке ({yr_span} г.) составляет {km_str} км.
+"""
+        ru_q1 = f"Какова медианная цена б/у {b_disp} {m_disp} в Узбекистане?"
+        ru_a1 = f"По {n_samp} очищенным объявлениям медиана составляет {med_str} сум (≈${med_usd})."
+        ru_q2 = f"Какой средний пробег у подержанного {b_disp} {m_disp}?"
+        ru_a2 = f"Средний пробег составляет {km_str} км при ценовом коридоре {lo_str}–{hi_str} сум."
+
+        variants = [
+            ("uz", uz_title, uz_h1, uz_desc, uz_body, uz_q1, uz_a1, uz_q2, uz_a2),
+            ("kr", uz_lat_to_cyr(uz_title), uz_lat_to_cyr(uz_h1), uz_lat_to_cyr(uz_desc), uz_lat_to_cyr(uz_body), uz_lat_to_cyr(uz_q1), uz_lat_to_cyr(uz_a1), uz_lat_to_cyr(uz_q2), uz_lat_to_cyr(uz_a2)),
+            ("ru", ru_title, ru_h1, ru_desc, ru_body, ru_q1, ru_a1, ru_q2, ru_a2),
+        ]
+        for lang, title, h1, desc, body, q1, a1, q2, a2 in variants:
+            slug = hreflang[lang]
+            jsonld = {
+                "@context": "https://schema.org",
+                "@graph": [
+                    {
+                        "@type": "Vehicle",
+                        "name": f"{b_disp} {m_disp} ({yr_span})",
+                        "brand": {"@type": "Brand", "name": b_disp},
+                        "model": m_disp,
+                        "itemCondition": "https://schema.org/UsedCondition",
+                        "mileageFromOdometer": {"@type": "QuantitativeValue", "value": avg_km, "unitCode": "KMT"},
+                        "offers": {
+                            "@type": "AggregateOffer",
+                            "lowPrice": lo,
+                            "highPrice": hi,
+                            "offerCount": n_samp,
+                            "priceCurrency": "UZS",
+                        },
+                    },
+                    {
+                        "@type": "FAQPage",
+                        "mainEntity": [
+                            {"@type": "Question", "name": q1, "acceptedAnswer": {"@type": "Answer", "text": a1}},
+                            {"@type": "Question", "name": q2, "acceptedAnswer": {"@type": "Answer", "text": a2}},
+                        ],
+                    },
+                ],
+            }
+            extra_fm = {"model": model_id, "sampleSize": n_samp, "medianPriceUzs": med}
+            mdx = _render_mdx(slug, lang, "used_market", title, h1, desc, hreflang, body, jsonld, extra_fm)
+            pages.append({"slug": slug, "lang": lang, "page_type": "used_market", "mdx": mdx})
+    return pages
+
+
 def run_pipeline(snapshot_dir: str, usd_to_uzs: int = 12900) -> dict:
     root = Path(snapshot_dir)
     listings = []
@@ -1155,6 +1330,7 @@ def run_pipeline(snapshot_dir: str, usd_to_uzs: int = 12900) -> dict:
     listings, dups = deduplicate_listings(listings)
     used_index = build_used_market_index(listings)
     seo_pages = build_trim_pages(listings, used_index, usd_to_uzs)
+    seo_pages.extend(build_used_market_pages(listings, used_index, usd_to_uzs))
     return {
         "listings": listings,
         "used_market_index": used_index,

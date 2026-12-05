@@ -1,6 +1,6 @@
 # Отчёт авторынка Узбекистана — kottabolla.uz
 
-- **Обновлено (UTC)**: `2026-12-05T01:23:19.209489+00:00`
+- **Обновлено (UTC)**: `2026-12-05T01:25:19.524510+00:00`
 - **Курс USD → UZS**: `12 084 сум` (cbu.uz)
 - **Всего очищенных объявлений**: **241** (`206` новых дилерских + `35` вторичка)
 - **По источникам**: `avtoelon`: 9, `official_dealer`: 206, `olx`: 16, `uzum_avto`: 10
@@ -25,4 +25,4 @@
 ## Статус живого сбора (`--live`)
 - OLX.uz API: `0` файлов (`0` сырых объявлений)
 - Avtoelon.uz: `0` файлов
-- Предупреждения / ограничения: olx_all_p1: HTTP Error 403: Forbidden; avtoelon_main: HTTP Error 404: Page not found; avtoelon_chevrolet: HTTP Error 404: Page not found; avtoelon_byd: HTTP Error 404: Page not found
+- Предупреждения / ограничения: olx_all_p1: HTTP Error 403: Forbidden; avtoelon_legkovye_p1: HTTP Error 404: Page not found; avtoelon_legkovye_p2: HTTP Error 404: Page not found; avtoelon_legkovye_p3: HTTP Error 404: Page not found; avtoelon_chevrolet: HTTP Error 404: Page not found

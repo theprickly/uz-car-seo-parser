@@ -381,6 +381,8 @@ def extract_brand_model_trim(title: str, brand_hint: str = "", model_hint: str =
     brand = BRAND_ALIASES.get(brand_hint.strip().lower()) if brand_hint else None
     if not brand:
         brand = next((c for pat, c in _BRAND_PATS if pat.search(full)), None)
+    if not brand and brand_hint:
+        brand = slugify(brand_hint)
 
     target_model = model_hint or full
     model = next((c for pat, c in _MODEL_PATS if pat.search(target_model)), None)
@@ -464,7 +466,7 @@ def parse_html_snapshot(path: Path, usd_to_uzs: int):
             doc = json.loads(raw_ld)
         except Exception:
             continue
-        items = doc.get("itemListElement", [doc]) if isinstance(doc, dict) else (doc if isinstance(doc, list) else [])
+        items = (doc.get("itemListElement") or doc.get("@graph") or [doc]) if isinstance(doc, dict) else (doc if isinstance(doc, list) else [])
         for obj in items:
             if not isinstance(obj, dict) or obj.get("@type") not in ("Vehicle", "Car", "Product"):
                 continue
@@ -1353,6 +1355,32 @@ PRICE_TIERS = [
 ]
 
 
+def _build_model_bullets_and_ld(rows, limit: int, include_trim: bool = False):
+    """Deduplicate models in a slice and produce UZ/RU bullets + grounded Vehicle JSON-LD items."""
+    seen_m = {}
+    for x in rows:
+        mk = f"{x['brand']}-{x['model']}"
+        if mk not in seen_m:
+            seen_m[mk] = x
+    top = list(seen_m.values())[:limit]
+    b_uz, b_ru, ld = [], [], []
+    for x in top:
+        name = f"{_display_brand(x['brand'])} {_display_model(x['model'])}"
+        p_s = _fmt_price(x["price_uzs"])
+        tr = f" ({_display_trim(x['trim'])})" if include_trim else ""
+        cond_uz = "yangi diler" if x["condition"] == "new" else f"b/u {x['year']}, {_fmt_price(x['mileage_km'])} km"
+        cond_ru = "новый от дилера" if x["condition"] == "new" else f"б/у {x['year']} г., {_fmt_price(x['mileage_km'])} км"
+        b_uz.append(f"- **{name}**{tr} — {p_s} so'm ({cond_uz}, {FUEL_LABELS[x['fuel_type']][0]})")
+        b_ru.append(f"- **{name}**{tr} — {p_s} сум ({cond_ru}, {FUEL_LABELS[x['fuel_type']][1]})")
+        ld.append({
+            "@type": "Vehicle", "name": f"{name} {_display_trim(x['trim'])}" if include_trim else name,
+            "brand": {"@type": "Brand", "name": _display_brand(x["brand"])},
+            "model": _display_model(x["model"]),
+            "offers": {"@type": "Offer", "price": x["price_uzs"], "priceCurrency": "UZS"},
+        })
+    return sorted(seen_m.keys()), top, b_uz, b_ru, ld
+
+
 def build_price_tier_pages(listings, used_index, usd_to_uzs: int):
     """Generate trilingual budget-tier hub pages backed by real extracted listings."""
     pages = []
@@ -1360,41 +1388,15 @@ def build_price_tier_pages(listings, used_index, usd_to_uzs: int):
         in_tier = [x for x in listings if tier["lo"] <= x["price_uzs"] <= tier["hi"]]
         if not in_tier:
             continue
-        new_rows = sorted([x for x in in_tier if x["condition"] == "new"], key=lambda x: x["price_uzs"])
-        used_rows = sorted([x for x in in_tier if x["condition"] == "used"], key=lambda x: x["price_uzs"])
-        min_p = min(x["price_uzs"] for x in in_tier)
-        max_p = max(x["price_uzs"] for x in in_tier)
-        hi_usd = _fmt_price(int(round(tier["hi"] / usd_to_uzs)))
+        new_rows = [x for x in in_tier if x["condition"] == "new"]
+        used_rows = [x for x in in_tier if x["condition"] == "used"]
+        min_p, max_p = min(x["price_uzs"] for x in in_tier), max(x["price_uzs"] for x in in_tier)
+        hi_usd = _fmt_price(int(round(min(tier["hi"], max_p) / usd_to_uzs)))
         min_str, max_str = _fmt_price(min_p), _fmt_price(max_p)
 
-        # Deduplicate models inside tier for crisp editorial list
-        seen_m = {}
-        for x in sorted(in_tier, key=lambda r: (0 if r["condition"] == "new" else 1, r["price_uzs"])):
-            mk = f"{x['brand']}-{x['model']}"
-            if mk not in seen_m:
-                seen_m[mk] = x
-        top_models = list(seen_m.values())[:8]
-
-        bullets_uz = []
-        bullets_ru = []
-        ld_items = []
-        for x in top_models:
-            name = f"{_display_brand(x['brand'])} {_display_model(x['model'])}"
-            p_s = _fmt_price(x["price_uzs"])
-            cond_uz = "yangi diler" if x["condition"] == "new" else f"b/u ({x['year']}-yil, {_fmt_price(x['mileage_km'])} km)"
-            cond_ru = "новый от дилера" if x["condition"] == "new" else f"с пробегом ({x['year']} г., {_fmt_price(x['mileage_km'])} км)"
-            bullets_uz.append(f"- **{name}** ({_display_trim(x['trim'])}) — {p_s} so'm, {cond_uz}, {FUEL_LABELS[x['fuel_type']][0]}")
-            bullets_ru.append(f"- **{name}** ({_display_trim(x['trim'])}) — {p_s} сум, {cond_ru}, {FUEL_LABELS[x['fuel_type']][1]}")
-            ld_items.append({
-                "@type": "Vehicle",
-                "name": f"{name} {_display_trim(x['trim'])}",
-                "brand": {"@type": "Brand", "name": _display_brand(x["brand"])},
-                "model": _display_model(x["model"]),
-                "offers": {"@type": "Offer", "price": x["price_uzs"], "priceCurrency": "UZS"},
-            })
-
+        ordered = sorted(in_tier, key=lambda r: (0 if r["condition"] == "new" else 1, r["price_uzs"]))
+        model_ids, top_models, bullets_uz, bullets_ru, ld_items = _build_model_bullets_and_ld(ordered, 8, include_trim=True)
         base_slug = f"/avto/{tier['slug_part']}/"
-        model_ids = sorted(seen_m.keys())
         best = top_models[0]
         best_name = f"{_display_brand(best['brand'])} {_display_model(best['model'])}"
 
@@ -1544,33 +1546,8 @@ def build_region_pages(listings, used_index, usd_to_uzs: int):
         fuel_ru = ", ".join(f"{FUEL_LABELS[f][1]} ({c})" for f, c in sorted(fuels.items(), key=lambda t: -t[1]))
         credit_cnt = sum(1 for x in rows if x["credit_available"])
 
-        seen_m = {}
-        for x in sorted(rows, key=lambda r: r["price_uzs"]):
-            mk = f"{x['brand']}-{x['model']}"
-            if mk not in seen_m:
-                seen_m[mk] = x
-        top_models = list(seen_m.values())[:7]
-
-        bullets_uz = []
-        bullets_ru = []
-        ld_items = []
-        for x in top_models:
-            name = f"{_display_brand(x['brand'])} {_display_model(x['model'])}"
-            p_s = _fmt_price(x["price_uzs"])
-            cond_uz = "yangi" if x["condition"] == "new" else f"b/u {x['year']}, {_fmt_price(x['mileage_km'])} km"
-            cond_ru = "новый" if x["condition"] == "new" else f"б/у {x['year']} г., {_fmt_price(x['mileage_km'])} км"
-            bullets_uz.append(f"- **{name}** — {p_s} so'm ({cond_uz}, {FUEL_LABELS[x['fuel_type']][0]})")
-            bullets_ru.append(f"- **{name}** — {p_s} сум ({cond_ru}, {FUEL_LABELS[x['fuel_type']][1]})")
-            ld_items.append({
-                "@type": "Vehicle",
-                "name": name,
-                "brand": {"@type": "Brand", "name": _display_brand(x["brand"])},
-                "model": _display_model(x["model"]),
-                "offers": {"@type": "Offer", "price": x["price_uzs"], "priceCurrency": "UZS"},
-            })
-
+        model_ids, _, bullets_uz, bullets_ru, ld_items = _build_model_bullets_and_ld(sorted(rows, key=lambda r: r["price_uzs"]), 7)
         base_slug = f"/hudud/{reg_id}/"
-        model_ids = sorted(seen_m.keys())
 
         uz_title = f"{reg_uz} avtobozori — yangi va b/u mashina narxlari ({len(rows)} taklif)"
         uz_h1 = f"{reg_in_uz} avtomobil tanlash: haqiqiy narxlar va mahalliy sharoitlar"

@@ -1,0 +1,28 @@
+{
+  "source": "official_dealer",
+  "dealer": true,
+  "city": "Ташкент",
+  "currency": "UZS",
+  "models": [
+    {
+      "brand": "Changan",
+      "model": "CS55 Plus",
+      "trim": "Luxe DCT",
+      "year": 2026,
+      "fuel": "Бензин 1.5T",
+      "price": 299900000,
+      "in_stock": true,
+      "credit": true
+    },
+    {
+      "brand": "Geely",
+      "model": "Coolray",
+      "trim": "Flagship DCT",
+      "year": 2026,
+      "fuel": "Petrol 1.5T",
+      "price": 289000000,
+      "in_stock": true,
+      "credit": true
+    }
+  ]
+}

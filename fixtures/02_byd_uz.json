@@ -1,0 +1,68 @@
+{
+  "source": "bydauto.uz",
+  "dealer": true,
+  "city": "Toshkent",
+  "currency": "UZS",
+  "models": [
+    {
+      "brand": "BYD",
+      "model": "Chazor",
+      "trim": "55km Comfort DM-i",
+      "year": 2026,
+      "fuel": "PHEV Гибрид",
+      "price": 273900000,
+      "in_stock": true,
+      "credit": true
+    },
+    {
+      "brand": "BYD",
+      "model": "Chazor",
+      "trim": "120km Flagship DM-i",
+      "year": 2026,
+      "fuel": "Гибрид DM-i",
+      "price": 315700000,
+      "in_stock": true,
+      "credit": true
+    },
+    {
+      "brand": "BYD",
+      "model": "Song Plus DM-i",
+      "trim": "Champion 110km Flagship",
+      "year": 2026,
+      "fuel": "Hybrid",
+      "price": 387200000,
+      "in_stock": true,
+      "credit": true
+    },
+    {
+      "brand": "BYD",
+      "model": "Song Plus DM-i",
+      "trim": "Champion 150km Flagship",
+      "year": 2026,
+      "fuel": "Hybrid",
+      "price": 419500000,
+      "in_stock": false,
+      "credit": true
+    },
+    {
+      "brand": "BYD",
+      "model": "Yuan Up",
+      "trim": "401km Flagship",
+      "year": 2026,
+      "fuel": "Электро EV",
+      "price": 266700000,
+      "in_stock": true,
+      "credit": true
+    },
+    {
+      "brand": "BYD",
+      "model": "Seagull",
+      "trim": "Flying Edition",
+      "year": 2026,
+      "fuel": "Elektr",
+      "price": 208300000,
+      "in_stock": true,
+      "credit": false
+    }
+  ]
+}

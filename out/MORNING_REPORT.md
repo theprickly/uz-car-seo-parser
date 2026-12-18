@@ -1,7 +1,7 @@
 # Отчёт авторынка Узбекистана — kottabolla.uz
 
-- **Обновлено (UTC)**: `2026-12-18T17:00:44.004253+00:00`
-- **Курсы ЦБ РУз (UZS)**: `USD`: 12168.34 · `EUR`: 13022.56 · `CNY`: 1814.55 · `RUB`: 145.93 (cbu.uz)
+- **Обновлено (UTC)**: `2026-12-18T21:23:48.438404+00:00`
+- **Курсы ЦБ РУз (UZS)**: `USD`: 12118.67 · `EUR`: 12982.73 · `CNY`: 1807.7 · `RUB`: 145.74 (cbu.uz)
 - **Данные SKOKA (топливо/ЭЗС/ОСАГО)**: `skoka.uz (live CC BY 4.0) (charging-tariffs, electricity-tariffs, observations, service-costs)`
 - **Всего очищенных объявлений**: **206** (`206` новых дилерских + `0` вторичка)
 - **По источникам**: `official_dealer`: 206
@@ -21,4 +21,4 @@
 ## Статус живого сбора (`--live`)
 - OLX.uz API: `0` файлов (`0` сырых объявлений)
 - Avtoelon.uz: `0` файлов
-- Предупреждения / ограничения: olx_all_p1: HTTP Error 403: Forbidden; avtoelon_chevrolet: blocked/captcha detected, skipped cleanly; avtoelon_byd: blocked/captcha detected, skipped cleanly; avtoelon_kia: blocked/captcha detected, skipped cleanly; avtoelon_hyundai: blocked/captcha detected, skipped cleanly
+- Предупреждения / ограничения: olx_all_p1: HTTP Error 403: Forbidden; avtoelon_chevrolet: HTTP Error 404: Page not found
